@@ -5,6 +5,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.LruCache;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -22,6 +25,9 @@ import java.util.concurrent.Executors;
  */
 public final class FfaRoomActivity extends Activity {
     private static final int DARK=0xff08121c,PANEL=0xff142738,INK=0xffe6eef7,TEAL=0xff23c5c4,GOLD=0xffffcd62;
+    private final LruCache<Integer,Bitmap> thumbnails=new LruCache<Integer,Bitmap>(8*1024*1024){
+        @Override protected int sizeOf(Integer key,Bitmap b){return b.getAllocationByteCount();}
+    };
     private final int[] colors={0xff24c7ad,0xff559bff,0xffefac46,0xffbd79eb};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile long handle;
@@ -90,6 +96,7 @@ public final class FfaRoomActivity extends Activity {
             final int n=seats;File[] chosen=new File[n];for(int i=0;i<n;i++)chosen[i]=deckFiles[deckChoices[i].getSelectedItemPosition()];
             runWork(()->{
                 if(handle!=0){NativeFfa.close(handle);handle=0;}
+                thumbnails.evictAll();
                 source=new AndroidCardSource(new File(getFilesDir(),"multiplayer_lab"));
                 int[][] main=new int[n][],extra=new int[n][];
                 for(int i=0;i<n;i++){AndroidCardSource.Deck d=source.deck(chosen[i]);main[i]=d.main;extra[i]=d.extra;}
@@ -127,6 +134,52 @@ public final class FfaRoomActivity extends Activity {
         }
         root.addView(row);
     }
+    // Limit imported image dimensions and thumbnail cache size. No network requests.
+    private Bitmap thumbnail(int id,int target){
+        if(id<=0)return null;
+        if(target<=160){Bitmap cached=thumbnails.get(id);if(cached!=null)return cached;}
+        File f=source.picture(id);
+        if(f==null||f.length()>32L*1024*1024)return null;
+        BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
+        BitmapFactory.decodeFile(f.getPath(),opts);
+        if(opts.outWidth<=0||opts.outHeight<=0||opts.outWidth>12000||opts.outHeight>12000)return null;
+        opts.inSampleSize=1;
+        while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>target*2)opts.inSampleSize*=2;
+        opts.inJustDecodeBounds=false;
+        opts.inPreferredConfig=Bitmap.Config.RGB_565;
+        Bitmap img=BitmapFactory.decodeFile(f.getPath(),opts);
+        if(img!=null&&target<=160)thumbnails.put(id,img);
+        return img;
+    }
+    private void inspectCard(int id){
+        if(id<=0)return; // never inspect an unknown/hidden opponent card
+        LinearLayout panel=linear(LinearLayout.VERTICAL);
+        panel.setPadding(dp(15),dp(8),dp(15),dp(8));
+        panel.setBackgroundColor(Color.WHITE);
+        Bitmap img=thumbnail(id,480);
+        if(img!=null){
+            ImageView picture=new ImageView(this);picture.setImageBitmap(img);
+            picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            panel.addView(picture,new LinearLayout.LayoutParams(-1,dp(156)));
+        }
+        TextView desc=text(source.description(id),15,Color.DKGRAY);
+        panel.addView(desc);
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        new AlertDialog.Builder(this).setTitle(source.name(id)).setView(scroll).setPositiveButton("ปิด",null).show();
+    }
+    private View cardTile(String label,int id,int color,boolean occupied){
+        LinearLayout tile=linear(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);
+        tile.setBackground(bg(occupied?0xff2b4354:DARK,color));
+        Bitmap img=thumbnail(id,128);
+        if(img!=null){
+            ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            picture.setImageBitmap(img);tile.addView(picture,new LinearLayout.LayoutParams(-1,0,1));
+        }
+        TextView info=text(label,10,INK);info.setGravity(Gravity.CENTER);info.setMaxLines(img==null?3:1);
+        tile.addView(info,new LinearLayout.LayoutParams(-1,img==null?-1:-2));
+        if(id>0){tile.setContentDescription(source.name(id));tile.setOnClickListener(v->inspectCard(id));}
+        return tile;
+    }
     private void renderBoard(){
         final int[] s=pendingState;final int viewer=activeViewer;final FfaPrompt p=prompt;
         screen("ผู้เล่น "+(viewer+1)+"  •  "+phase(s[2]));
@@ -147,20 +200,32 @@ public final class FfaRoomActivity extends Activity {
                 for(int k=0;k<(zone==4?7:8);k++){
                     int[] c=slots.get((seat<<16)|(zone<<8)|k);String name=c==null||c[3]==0?(zone==4?(k<5?"M"+(k+1):"EX"+(k-4)):(k<5?"S"+(k+1):"F/P")):source.name(c[4]);
                     if(c!=null&&c[3]!=0&&zone==4&&c[4]!=0)name+="\n"+c[6]+"/"+c[7];
-                    TextView card=text(name,10,INK);card.setGravity(Gravity.CENTER);card.setMaxLines(3);card.setBackground(bg(c!=null&&c[3]!=0?0xff2b4354:DARK,colors[seat]));
-                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(card,lp);
+                    int visibleId=c!=null&&c[3]!=0?c[4]:0;
+                    View card=cardTile(name,visibleId,colors[seat],c!=null&&c[3]!=0);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(70),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(card,lp);
                 }area.addView(row);
             }board.addView(area,new LinearLayout.LayoutParams(-1,-2));
         }
         board.addView(text("การ์ดในมือของคุณ",14,TEAL));
+        HorizontalScrollView handScroll=new HorizontalScrollView(this);
+        LinearLayout hand=linear(LinearLayout.HORIZONTAL);
         for(int k=0;k<s[13+6*viewer];k++){
-            int[] c=slots.get((viewer<<16)|(2<<8)|k);if(c!=null&&c[3]!=0)board.addView(text(source.name(c[4]),12,INK));
+            int[] c=slots.get((viewer<<16)|(2<<8)|k);
+            if(c!=null&&c[3]!=0){
+                View tile=cardTile(source.name(c[4]),c[4],colors[viewer],true);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(72),dp(94));lp.setMargins(dp(2),dp(2),dp(2),dp(2));hand.addView(tile,lp);
+            }
         }
+        handScroll.addView(hand);board.addView(handScroll);
         commands.addView(text(p.title,17,GOLD));
         for(int i=0;i<p.choices.size();i++){
             final int idx=i;FfaPrompt.Choice c=p.choices.get(i);
             String label=c.label+(c.code>0?" • "+source.name(c.code):"");
-            if(p.mode==0)commands.addView(button(label,()->respond(List.of(idx))));
+            if(p.mode==0){
+                Button choice=button(label,()->respond(Collections.singletonList(idx)));
+                if(c.code>0)choice.setOnLongClickListener(v->{inspectCard(c.code);return true;});
+                commands.addView(choice);
+            }
             else{
                 CheckBox box=new CheckBox(this);box.setText(label);box.setTextColor(INK);box.setChecked(picked.contains(i));box.setOnCheckedChangeListener((v,on)->{if(on)picked.add(idx);else picked.remove(idx);});commands.addView(box);
             }

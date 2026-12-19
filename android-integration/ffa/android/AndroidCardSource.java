@@ -11,6 +11,8 @@ import java.security.SecureRandom;
 public final class AndroidCardSource implements NativeFfa.Source {
     private final Map<Integer,long[]> cards=new HashMap<>();
     private final Map<Integer,String> names=new HashMap<>();
+    private final Map<Integer,String> descriptions=new HashMap<>();
+    private final Map<Integer,File> pictures=new HashMap<>();
     private final Map<String,File> scripts=new HashMap<>();
     private final File root;
     private final SecureRandom random=new SecureRandom();
@@ -25,6 +27,15 @@ public final class AndroidCardSource implements NativeFfa.Source {
         // Locale overlay contains texts only; never read it as a second game database.
         List<File> locales=new ArrayList<>();collect(new File(root,"config/languages/Thai"),".cdb",locales,2);
         for(File f:locales)loadNamesOnly(f);
+        // Only use images already present in the private imported snapshot.
+        File picRoot=new File(root,"pics");
+        File[] pics=picRoot.listFiles();
+        if(pics!=null)for(File f:pics){
+            String n=f.getName();
+            if(!f.isFile()||!n.matches("[0-9]+\\.(?i:jpg|jpeg|png|webp)"))continue;
+            try{pictures.putIfAbsent(Integer.parseInt(n.substring(0,n.lastIndexOf('.'))),f);}
+            catch(NumberFormatException ignored){}
+        }
         List<File> files=new ArrayList<>();
         collect(new File(root,"script"),".lua",files,6);
         collect(new File(root,"repositories"),".lua",files,8);
@@ -60,8 +71,11 @@ public final class AndroidCardSource implements NativeFfa.Source {
     }
     private void readNames(SQLiteDatabase db){
         try(Cursor has=db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='texts'",null)){
-            if(has.moveToFirst())try(Cursor c=db.rawQuery("SELECT id,name FROM texts",null)){
-                while(c.moveToNext())names.put(c.getInt(0),c.getString(1));
+            if(has.moveToFirst())try(Cursor c=db.rawQuery("SELECT id,name,desc FROM texts",null)){
+                while(c.moveToNext()){
+                    names.put(c.getInt(0),c.getString(1));
+                    if(!c.isNull(2))descriptions.put(c.getInt(0),c.getString(2));
+                }
             }
         }
     }
@@ -75,6 +89,12 @@ public final class AndroidCardSource implements NativeFfa.Source {
         }catch(IOException e){return null;}
     }
     public String name(int id){if(id<=0)return "การ์ดคว่ำ";String name=names.get(id);return name==null?"#"+id:name;}
+    public String description(int id){
+        if(id<=0)return "";
+        String desc=descriptions.get(id);
+        return desc==null||desc.trim().isEmpty()?"ไม่มีข้อความในข้อมูลที่นำเข้า":desc;
+    }
+    public File picture(int id){return id>0?pictures.get(id):null;}
     public static final class Deck {
         public final int[] main,extra;
         Deck(int[] m,int[] e){main=m;extra=e;}
