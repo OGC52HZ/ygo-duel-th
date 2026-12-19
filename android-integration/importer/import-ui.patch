@@ -1,0 +1,186 @@
+--- a/src/main/java/io.github.edo9300.edopro/MainActivity.java
++++ b/src/main/java/io.github.edo9300.edopro/MainActivity.java
+@@ -51,6 +51,9 @@
+ 	final int CHOOSE_WORKING_DIR = 2;
+ 	final int CHOOSE_DATA_DIR = 3;
+ 	final int REAUTHORIZE_DATA_DIR = 4;
++    private static final int IMPORT_GAME_ZIP = 81;
++    private static final int IMPORT_VOICE_ZIP = 82;
++    private boolean importing = false;
+ 
+ 	@RequiresApi(Build.VERSION_CODES.R)
+ 	private void showFileManager() {
+@@ -100,8 +103,102 @@
+ 		super.onCreate(savedInstanceState);
+ 		// Multiplayer lab: reject externally supplied paths and always use the private sandbox.
+ 		parameter = new ArrayList<>();
+-		getWorkingDirectory();
+-	}
++        if(savedInstanceState == null) showLabStart();
++    }
++
++    // SAF hands us a read-only stream. Game data stays in this package's private files.
++    private void showLabStart() {
++        File root = new File(getFilesDir(), "multiplayer_lab");
++        boolean loaded = new File(root, "config").isDirectory() &&
++            (new File(root, "expansions/cards.cdb").isFile() || new File(root,"cards.cdb").isFile());
++        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("DM + GX DUEL — รุ่นทดสอบเสียง")
++            .setMessage(loaded ? "เลือกเล่นเกมหรือเพิ่มแพ็กเสียง ZIP เข้าสำเนาทดสอบ เกม EDOPro เดิมจะไม่ถูกแก้ไข" :
++                "เลือก ZIP ข้อมูล EDOPro ที่คุณสำรองไว้ แอปจะคัดลอกข้อมูลที่รองรับเข้าสำเนาแยก ไม่ใช้ DLL หรือ SO จาก ZIP")
++            .setCancelable(false)
++            .setNegativeButton("ออก", (d,w) -> finish());
++        if(loaded) {
++            dialog.setPositiveButton("เล่นเกม", (d,w) -> getWorkingDirectory());
++            dialog.setNeutralButton("เพิ่มแพ็กเสียง ZIP", (d,w) -> openLabZip(IMPORT_VOICE_ZIP));
++        } else dialog.setPositiveButton("นำเข้า EDOPro ZIP", (d,w) -> openLabZip(IMPORT_GAME_ZIP));
++        dialog.show();
++    }
++
++    private void openLabZip(int requestCode) {
++        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
++        i.addCategory(Intent.CATEGORY_OPENABLE);
++        i.setType("*/*");
++        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
++        i.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
++        try { startActivityForResult(i,requestCode); }
++        catch(Exception e){ Toast.makeText(this,"ไม่พบตัวเลือกไฟล์ของ Android",Toast.LENGTH_LONG).show(); showLabStart(); }
++    }
++
++    private void importLabZip(Uri uri, boolean voiceOnly) {
++        if(importing) return;
++        importing = true;
++        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
++        progress.setMessage(voiceOnly ? "กำลังตรวจสอบและคัดลอกเสียง..." : "กำลังตรวจสอบและคัดลอกข้อมูลเกม...");
++        progress.setCancelable(false);
++        progress.show();
++        new Thread(() -> {
++            File stage = null;
++            try {
++                File root = new File(getFilesDir(),"multiplayer_lab").getCanonicalFile();
++                stage = new File(getFilesDir(),"import-"+java.util.UUID.randomUUID());
++                if(!stage.mkdir())throw new IOException("Cannot create private staging directory");
++                ZipGameImport.Result result;
++                try(java.io.InputStream in = getContentResolver().openInputStream(uri)){
++                    result=ZipGameImport.extract(in,stage,voiceOnly);
++                }
++                if(voiceOnly) {
++                    File parent = new File(root,"sound");
++                    if(!parent.isDirectory() && !parent.mkdirs())throw new IOException("Cannot create sound folder");
++                    File dest = new File(parent,"voice");
++                    // Retain old voice files that are not replaced. Keep previous tree in a private backup.
++                    if(dest.isDirectory()) ZipGameImport.mergeMissing(dest,stage);
++                    installStagedTree(stage,dest);
++                } else {
++                    // Only happens before a full game data import. Preserve any prior preview directory.
++                    installStagedTree(stage,root);
++                    File marker = new File(getFilesDir(),"assets_copied");
++                    if(marker.exists()&&!marker.delete())throw new IOException("Cannot reset test package asset marker");
++                }
++                stage = null;
++                runOnUiThread(() -> {
++                    importing=false; progress.dismiss();
++                    Toast.makeText(this,"คัดลอกสำเร็จ "+result.accepted+" ไฟล์ (ข้าม "+result.skipped+" รายการ)",Toast.LENGTH_LONG).show();
++                    if(voiceOnly) showLabStart();
++                    else {
++                        working_directory=root.getPath(); data_directory=null;
++                        copyCertificate();
++                        // Install the bundled, tested legacy native core regardless of the input ZIP.
++                        copyAssets(working_directory,false);
++                    }
++                });
++            } catch(Exception e) {
++                if(stage!=null)ZipGameImport.deleteStage(stage);
++                Log.e("DMGXImport","Import failed",e);
++                runOnUiThread(() -> {
++                    importing=false; progress.dismiss();
++                    new AlertDialog.Builder(this).setTitle("นำเข้าไม่สำเร็จ")
++                        .setMessage("ตรวจสอบว่าเป็นไฟล์ ZIP ข้อมูล EDOPro หรือแพ็กเสียงที่รองรับ และมีพื้นที่ว่างเพียงพอ\n"+e.getMessage())
++                        .setPositiveButton("ตกลง",(d,w)->showLabStart()).show();
++                });
++            }
++        },"DMGX-zip-import").start();
++    }
++
++    private void installStagedTree(File stage, File dest) throws IOException {
++        File backup = null;
++        if(dest.exists()) {
++            backup = new File(getFilesDir(),"backup-"+java.util.UUID.randomUUID());
++            if(!dest.renameTo(backup)) throw new IOException("Cannot preserve previous preview data");
++        }
++        if(!stage.renameTo(dest)){
++            if(backup!=null&&!backup.renameTo(dest))throw new IOException("Private backup preserved but restore failed");
++            throw new IOException("Cannot install staged data");
++        }
++    }
+ 
+ 	protected void checkPermission() {
+ 		final List<String> missingPermissions = new ArrayList<>();
+@@ -154,8 +251,21 @@
+ 
+ 	@SuppressWarnings("ResultOfMethodCallIgnored")
+ 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
++        if(requestCode==IMPORT_GAME_ZIP || requestCode==IMPORT_VOICE_ZIP) {
++            if(resultCode==Activity.RESULT_OK && data!=null && data.getData()!=null)
++                importLabZip(data.getData(), requestCode==IMPORT_VOICE_ZIP);
++            else showLabStart();
++            return;
++        }
+ 		switch (requestCode) {
+ 			case COPY_ASSETS: {
++                working_directory = new File(getFilesDir(),"multiplayer_lab").getPath();
++                if(resultCode != Activity.RESULT_OK || !new File(working_directory,"libocgcorev8.so").isFile()) {
++                    new AlertDialog.Builder(this).setTitle("ยังเตรียม Core ไม่สำเร็จ")
++                        .setMessage("เกมทดสอบยังไม่มี Core ที่คอมไพล์จาก APK กรุณาเปิดแอปแล้วลองใหม่")
++                        .setPositiveButton("ปิด",(d,w)->finish()).show();
++                    return;
++                }
+ 				try {
+ 					var file = new File(getFilesDir(), "assets_copied");
+ 					if (file.exists() || file.createNewFile()) {
+@@ -322,7 +432,10 @@
+ 			}
+ 			working_directory = isolated.getPath();
+ 			data_directory = null;
+-			copyAssetsPrompt(working_directory);
++			if(!new File(isolated,"libocgcorev8.so").isFile()) {
++                copyCertificate();
++                copyAssets(working_directory,false);
++            } else copyAssetsPrompt(working_directory);
+ 		} catch (IOException e) {
+ 			Log.e("MultiplayerLab", "Unable to open private storage", e);
+ 			finish();
+--- a/src/main/java/io.github.edo9300.edopro/AssetCopy.java
++++ b/src/main/java/io.github.edo9300.edopro/AssetCopy.java
+@@ -142,6 +142,7 @@
+ 
+ 			// doing work
+ 			m_copy_started = m_tocopy.size() > 0;
++            boolean allCopied = true;
+ 			m_ProgressBar.setMax(m_tocopy.size());
+ 
+ 			for (int i = 0; i < m_tocopy.size(); i++) {
+@@ -150,10 +151,12 @@
+ 				publishProgress(i);
+ 				if (copyAsset(full_source_filename, workingDir + "/" + filename))
+ 					Log.v("AssetCopy", "Copied file: " + m_tocopy.get(i));
+-				else
+-					Log.e("AssetCopy", "Copying file: " + m_tocopy.get(i));
++				else {
++                    allCopied = false;
++					Log.e("AssetCopy", "Copying file failed: " + m_tocopy.get(i));
++                }
+ 			}
+-			return "";
++			return allCopied ? "ok" : "fail";
+ 		}
+ 
+ 		/**
+@@ -250,7 +253,7 @@
+ 
+ 		protected void onPostExecute(String result) {
+ 			Intent returnIntent = new Intent();
+-			setResult(Activity.RESULT_CANCELED, returnIntent);
++			setResult("ok".equals(result) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, returnIntent);
+ 			finish();
+ 		}
+ 

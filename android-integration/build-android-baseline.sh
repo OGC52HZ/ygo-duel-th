@@ -15,6 +15,11 @@ if [ "${DMGX_VOICE:-0}" = 1 ]; then
  test "$(git -C deps/edopro rev-parse HEAD)" = a56b9bbb4b28ead5b69f2faf0040d35f9314982a
  git -C deps/edopro apply --check "$here/../audio-integration/voice-events.patch"
  git -C deps/edopro apply "$here/../audio-integration/voice-events.patch"
+ git apply --check "$here/importer/import-ui.patch"
+ git apply "$here/importer/import-ui.patch"
+ cp "$here/importer/ZipGameImport.java" src/main/java/io.github.edo9300.edopro/
+ javac -encoding UTF-8 -d /tmp/dmgx-import-test "$here/importer/ZipGameImport.java" "$here/importer/ZipGameImportTest.java"
+ java -cp /tmp/dmgx-import-test io.github.edo9300.edopro.ZipGameImportTest
 fi
 artifact=DMGX-Compatibility-Preview-arm64
 if [ "${DMGX_VOICE:-0}" = 1 ]; then artifact=DMGX-Voice-Preview-arm64; fi

@@ -34,19 +34,25 @@ public final class FfaBridgeTest {
             int[] after=NativeFfa.snapshot(h,0);check(after[6]>s[6],"sequence advanced");
             rejected=false;try{NativeFfa.respond(h,seat,s[6],new byte[4]);}catch(IllegalStateException e){rejected=true;}check(rejected,"stale response rejected");
             int current=after[7];FfaPrompt next=FfaPrompt.parse(NativeFfa.prompt(h,current),after[10]);
-            for(int i=0;i<4&&next.kind!=11;i++){
+            for(int i=0;i<4*n+8&&next.kind!=11;i++){
                 if(next.kind==18||next.kind==19||next.kind==16){
-                    int idx=next.kind==16?next.choices.size()-1:0;
+                    int idx=0;
+                    if(next.kind==16){
+                        idx=-1;
+                        for(int k=0;k<next.choices.size();k++)if(next.choices.get(k).value==-1)idx=k;
+                        check(idx>=0,"optional chain prompt");
+                    }
                     NativeFfa.respond(h,current,after[6],next.response(List.of(idx)));
                 }else throw new AssertionError("unexpected fixture prompt "+next.kind);
                 after=NativeFfa.snapshot(h,0);current=after[7];next=FfaPrompt.parse(NativeFfa.prompt(h,current),after[10]);
             }
+            check(next.kind==11,"normal summon must return to main command, got "+next.kind+" at seat "+next.seat+" "+Arrays.toString(Arrays.copyOf(after,11)));
             int off=11+6*n;int cnt=after[off++];boolean field=false;
             for(int i=0;i<cnt;i++,off+=8)if(after[off]==0&&after[off+1]==4&&after[off+3]==1&&after[off+4]>0)field=true;
             check(field,"real normal summon appears on field");
             int end=-1;
             for(int i=0;i<next.choices.size();i++)if(next.choices.get(i).value==7&&next.choices.get(i).label.equals("End Phase")){end=i;break;}
-            check(end>=0,"end phase choice available");
+            check(end>=0,"end phase choice available: "+next.choices.stream().map(c->c.label+"="+c.value).toList()+" "+Arrays.toString(Arrays.copyOf(after,11)));
             NativeFfa.respond(h,current,after[6],next.response(List.of(end)));
             // The engine can ask other seats to respond during the end phase.
             // Only decline optional chains in this deterministic all-normal-monster fixture.
