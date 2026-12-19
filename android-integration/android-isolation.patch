@@ -1,0 +1,356 @@
+--- a/build.gradle
++++ b/build.gradle
+@@ -34,8 +34,8 @@
+ 		versionName "41.0.2"
+ 		minSdkVersion 16
+ 		targetSdkVersion 36
+-		applicationId "io.github.edo9300.edopro"
+-		manifestPlaceholders = [project: project.name]
++		applicationId "org.dmgx.duel.multiplayerlab"
++		manifestPlaceholders = [project: "DM + GX Multiplayer Lab - BASELINE"]
+ 		ndk {
+ 			//noinspection ChromeOsAbiSupport
+ 			abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'//, 'x86_64'
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -8,10 +8,8 @@
+ 		android:required="true" />
+ 
+ 	<uses-permission android:name="android.permission.INTERNET" />
+-	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+ 	<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+ 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+-	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+ 
+ 	<application
+ 		android:allowBackup="false"
+@@ -19,9 +17,7 @@
+ 		android:icon="@mipmap/ic_launcher"
+ 		android:isGame="true"
+ 		android:label="${project}"
+-		android:preserveLegacyExternalStorage="true"
+ 		android:hasFragileUserData="@bool/enable_fragile_userdata"
+-		android:requestLegacyExternalStorage ="true"
+ 		android:resizeableActivity="false"
+ 		android:roundIcon="@mipmap/ic_launcher_round"
+ 		tools:replace="android:allowBackup">
+@@ -45,7 +41,7 @@
+ 				<category android:name="android.intent.category.LAUNCHER" />
+ 			</intent-filter>
+ 			<intent-filter>
+-				<action android:name="io.github.edo9300.edopro.intent.action.MANAGE_WORKDIR" />
++				<action android:name="org.dmgx.duel.multiplayerlab.intent.action.MANAGE_WORKDIR" />
+ 				<category android:name="android.intent.category.DEFAULT" />
+ 			</intent-filter>
+ 			<!-- <intent-filter> -->
+@@ -178,6 +174,7 @@
+ 		</activity>
+ 		<activity
+ 			android:name=".AssetCopy"
++			android:exported="false"
+ 			android:enableOnBackInvokedCallback="false"
+ 			android:screenOrientation="sensorLandscape"
+ 			android:theme="@style/AppTheme" />
+@@ -197,7 +194,7 @@
+ 			android:exported="true"
+ 			android:grantUriPermissions="true"
+ 			android:permission="android.permission.MANAGE_DOCUMENTS"
+-			android:enabled="@bool/enable_document_provider"
++			android:enabled="false"
+             tools:targetApi="24">
+ 			<intent-filter>
+ 				<action
+--- a/src/main/java/io.github.edo9300.edopro/MainActivity.java
++++ b/src/main/java/io.github.edo9300.edopro/MainActivity.java
+@@ -98,60 +98,9 @@
+ 	@Override
+ 	public void onCreate(Bundle savedInstanceState) {
+ 		super.onCreate(savedInstanceState);
+-		var intent = getIntent();
+-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+-			var extras = this.getIntent().getExtras();
+-			if (extras != null) {
+-				var manageString = extras.getString("manageFiles");
+-				if ("yes".equals(manageString)) {
+-					showFileManager();
+-					return;
+-				}
+-			}
+-		}
+-		if (!isTaskRoot()) {
+-			if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+-					&& intent.getAction() != null
+-					&& intent.getAction().equals(Intent.ACTION_MAIN)) {
+-				finish();
+-				return;
+-			}
+-		}
++		// Multiplayer lab: reject externally supplied paths and always use the private sandbox.
+ 		parameter = new ArrayList<>();
+-		if (intent.getAction() != null
+-				&& intent.getAction().equals(Intent.ACTION_VIEW)) {
+-			Log.e("Edopro open file", "aa");
+-			if (!isTaskRoot()) {
+-				Log.e("Edopro open file", "bb");
+-				/* TODO: Send drop event */
+-				finish();
+-				return;
+-			}
+-			Uri data = intent.getData();
+-			if (data != null) {
+-				intent.setData(null);
+-				try {
+-					Log.e("Edopro", data.getPath());
+-					var path = FileUtil.getFullPathFromTreeUri(data, this);
+-					parameter.add(path);
+-					Log.e("Edopro", "parsed path: " + parameter);
+-				} catch (Exception e) {
+-					var path = data.getPath();
+-					parameter.add(path);
+-					Log.e("Edopro", "It was already a path: " + data.getPath());
+-				}
+-			}
+-		}
+-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-			if (wantsScopedStorage) {
+-				// we skip the permissions check as we need none
+-				getWorkingDirectory();
+-			} else {
+-				checkPermission();
+-			}
+-		} else {
+-			getWorkingDirectory();
+-		}
++		getWorkingDirectory();
+ 	}
+ 
+ 	protected void checkPermission() {
+@@ -315,6 +264,17 @@
+ 	}
+ 
+ 	public void next() {
++		try {
++			File isolated = new File(getFilesDir(), "multiplayer_lab").getCanonicalFile();
++			if (!isolated.equals(new File(working_directory).getCanonicalFile())) {
++				throw new IOException("Unsafe working path");
++			}
++		} catch (IOException | NullPointerException e) {
++			finish();
++			return;
++		}
++		data_directory = null;
++		parameter = new ArrayList<>();
+ 		var use_windbot = true;
+ 		if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.ICE_CREAM_SANDWICH_MR1) {
+ 			use_windbot = false;
+@@ -355,171 +315,45 @@
+ 	}
+ 
+ 	public void getWorkingDirectory() {
+-		var file = new File(getFilesDir(), "working_dir");
+-		if (file.exists()) {
+-			try {
+-				BufferedReader br = new BufferedReader(new FileReader(file));
+-				working_directory = br.readLine();
+-				br.close();
+-			} catch (IOException e) {
+-				Log.e("EDOPro", "working directory file found but not read: " + e.getMessage());
+-			}
+-		}
+-		file = new File(getFilesDir(), "data_dir");
+-		if (file.exists()) {
+-			try {
+-				BufferedReader br = new BufferedReader(new FileReader(file));
+-				data_directory = br.readLine();
+-				br.close();
+-			} catch (IOException e) {
+-				Log.e("EDOPro", "working directory file found but not read: " + e.getMessage());
+-			}
+-		}
+-
+-		if (wantsScopedStorage && data_directory != null) {
+-			var storage = new StorageOperations(this, data_directory);
+-			if (!storage.hasAccess()) {
+-				reauthorizeDataDir();
+-				return;
+-			}
+-		}
+-
+-		if (working_directory != null) {
++		try {
++			File isolated = new File(getFilesDir(), "multiplayer_lab").getCanonicalFile();
++			if (!isolated.isDirectory() && !isolated.mkdirs()) {
++				throw new IOException("Unable to create private lab directory");
++			}
++			working_directory = isolated.getPath();
++			data_directory = null;
+ 			copyAssetsPrompt(working_directory);
+-			return;
+-		}
+-		getDefaultPath();
++		} catch (IOException e) {
++			Log.e("MultiplayerLab", "Unable to open private storage", e);
++			finish();
++		}
+ 	}
+ 
+ 	public void getDefaultPath() {
+-		final File path;
+-		if (wantsScopedStorage) {
+-			path = new File(getExternalFilesDir("EDOPro").getPath());
+-		} else {
+-			path = new File(Environment.getExternalStorageDirectory() + "/EDOPro");
+-		}
+-		final String dest_dir = path.getAbsolutePath();
+-		if (!dest_dir.isEmpty()) {
+-			AlertDialog.Builder builder = new AlertDialog.Builder(this);
+-			if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+-				Toast.makeText(this, String.format(getResources().getString(R.string.default_dir), dest_dir), Toast.LENGTH_LONG).show();
+-				builder.setMessage(String.format(getResources().getString(R.string.default_dir), dest_dir))
+-						.setCancelable(false)
+-						.setPositiveButton("OK", (dialog, id) -> {
+-							if (!path.exists()) {
+-								path.mkdirs();
+-							}
+-							setWorkingDir(dest_dir);
+-						});
+-			} else if (!wantsScopedStorage) {
+-				builder.setMessage(String.format(getResources().getString(R.string.default_dir_changeable), dest_dir))
+-						.setCancelable(false)
+-						.setPositiveButton(getResources().getString(R.string.keep_game_folder), (dialog, id) -> {
+-							if (!path.exists()) {
+-								path.mkdirs();
+-							}
+-							setWorkingDir(dest_dir);
+-						})
+-						.setNeutralButton(getResources().getString(R.string.change_game_folder), (dialog, id) -> chooseWorkingDir());
+-			} else {
+-				if (!path.exists()) {
+-					path.mkdirs();
+-				}
+-				builder.setMessage(String.format(getResources().getString(R.string.separate_data_dir), dest_dir))
+-						.setCancelable(false)
+-						.setPositiveButton("Yes", (dialog, id) -> {
+-							chooseDataDir(dest_dir);
+-						})
+-						.setNeutralButton("No", (dialog, id) -> {
+-							setWorkingDir(dest_dir);
+-						});
+-			}
+-			AlertDialog alert = builder.create();
+-			alert.show();
+-		}
++		getWorkingDirectory();
+ 	}
+ 
+ 	@RequiresApi(Build.VERSION_CODES.LOLLIPOP)
+ 	public void chooseWorkingDir() {
+-		var i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+-		if (android.os.Build.VERSION.SDK_INT >= 26) {
+-			var suggestedPath = Environment.getExternalStorageDirectory().getPath() + "/EDOPro";
+-			Log.d("EDOPro", suggestedPath);
+-			i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(suggestedPath));
+-		}
+-		i.addCategory(Intent.CATEGORY_DEFAULT);
+-		i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+-		i.addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+-		i.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);  // not yet used properly
+-		i.putExtra(Intent.EXTRA_LOCAL_ONLY, true);  // Only allow local folders.
+-		startActivityForResult(Intent.createChooser(i, "Choose directory"), CHOOSE_WORKING_DIR);
++		// External directory selection is disabled for the lab.
++		getWorkingDirectory();
+ 	}
+ 
+ 	@RequiresApi(Build.VERSION_CODES.R)
+ 	public void chooseDataDir(String base_dir) {
+-		var i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+-		var suggestedPath = Environment.getExternalStorageDirectory().getPath() + "/EDOPro";
+-		Log.d("EDOPro", suggestedPath);
+-		i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(suggestedPath));
+-		i.addCategory(Intent.CATEGORY_DEFAULT);
+-		i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+-		i.addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+-		i.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);  // not yet used properly
+-		i.putExtra(Intent.EXTRA_LOCAL_ONLY, true);  // Only allow local folders.
+-		working_directory = base_dir;
+-		startActivityForResult(Intent.createChooser(i, "Choose directory"), CHOOSE_DATA_DIR);
++		// External directory selection is disabled for the lab.
++		getWorkingDirectory();
+ 	}
+ 
+ 	@RequiresApi(Build.VERSION_CODES.R)
+ 	public void reauthorizeDataDir() {
+-		AlertDialog.Builder builder = new AlertDialog.Builder(this);
+-		builder.setMessage(getResources().getString(R.string.reconfirm_data_dir))
+-				.setCancelable(false)
+-				.setPositiveButton("OK", (dialog, id) -> {
+-					var i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+-					var suggestedPath = Environment.getExternalStorageDirectory().getPath() + "/EDOPro";
+-					Log.d("EDOPro", suggestedPath);
+-					i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(data_directory));
+-					i.addCategory(Intent.CATEGORY_DEFAULT);
+-					i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+-					i.addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+-					i.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);  // not yet used properly
+-					i.putExtra(Intent.EXTRA_LOCAL_ONLY, true);  // Only allow local folders.
+-					startActivityForResult(Intent.createChooser(i, "Choose directory"), REAUTHORIZE_DATA_DIR);
+-				});
+-
+-		AlertDialog alert = builder.create();
+-		alert.show();
++		// External directory selection is disabled for the lab.
++		getWorkingDirectory();
+ 	}
+ 
+ 	public void setWorkingDir(String dest_dir, String data_dir) {
+-		{
+-			working_directory = dest_dir;
+-			var file = new File(getFilesDir(), "working_dir");
+-			try {
+-				var fOut = new FileOutputStream(file);
+-				new OutputStreamWriter(fOut).append(dest_dir).close();
+-				fOut.close();
+-			} catch (Exception e) {
+-				Log.e("EDOPro", "cannot write to working directory file: " + e.getMessage());
+-				finish();
+-				return;
+-			}
+-		}
+-		if (data_dir != null && !data_dir.equals(data_directory)) {
+-			data_directory = data_dir;
+-			var file = new File(getFilesDir(), "data_dir");
+-			try {
+-				var fOut = new FileOutputStream(file);
+-				new OutputStreamWriter(fOut).append(data_dir).close();
+-				fOut.close();
+-			} catch (Exception e) {
+-				Log.e("EDOPro", "cannot write to working directory file: " + e.getMessage());
+-				finish();
+-				return;
+-			}
+-		}
+-		copyAssetsPrompt(dest_dir);
++		// Ignore all SAF or legacy directory selections in the baseline.
++		getWorkingDirectory();
+ 	}
+ 
+ 	public void setWorkingDir(String dest_dir) {
+--- a/src/main/java/io.github.edo9300.edopro/AssetCopy.java
++++ b/src/main/java/io.github.edo9300.edopro/AssetCopy.java
+@@ -52,6 +52,16 @@
+ 		if (b != null) {
+ 			_workingDir = b.getString("workingDir");
+ 			_isUpdate = b.getBoolean("isUpdate");
++		}
++		try {
++			java.io.File allowed = new java.io.File(getFilesDir(), "multiplayer_lab").getCanonicalFile();
++			if (_workingDir == null || !allowed.equals(new java.io.File(_workingDir).getCanonicalFile())) {
++				finish();
++				return;
++			}
++		} catch (IOException e) {
++			finish();
++			return;
+ 		}
+ 		setContentView(R.layout.assetcopy);
+ 		m_ProgressBar = findViewById(R.id.progressBar1);

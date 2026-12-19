@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+android="$1"
+cd "$android"
+# Keep the uploaded Android revision and its own gitlink unless explicitly reported.
+test "$(git rev-parse HEAD)" = 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+git submodule status --recursive
+git apply --check "$here/android-isolation.patch"
+git apply "$here/android-isolation.patch"
+# Build one ABI for modern ARM64 Android phones first. Do not bundle user's assets.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("build.gradle")
+s=p.read_text().replace("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'","abiFilters 'arm64-v8a'").replace('DM + GX Multiplayer Lab - BASELINE','DM + GX DUEL - Compatibility Preview')
+p.write_text(s)
+PY
+if [ ! -d deps/edopro/ocgcore ] && [ -f deps/edopro/subprojects/ocgcore/Android.mk ]; then
+ ln -s subprojects/ocgcore deps/edopro/ocgcore
+fi
+mkdir -p libs src/main/assets/defaults src/main/assets/update
+# Public WindBot binary dependency, not the user's private archive.
+curl --fail --retry 3 --location -o libs/libWindbot.aar https://github.com/ProjectIgnis/windbot/releases/download/20250412/libWindbot.aar
+# Default license notice from the upstream repository.
+cp COPYING src/main/assets/defaults/COPYING.txt
+# Font dependency only (open font license). No card images, game skin or card texts bundled.
+curl --fail --retry 3 --location -o NotoSansJP-Regular.otf https://raw.githubusercontent.com/ProjectIgnis/Distribution/master/fonts/NotoSansJP-Regular.otf
+lua5.3 ci/bin2c.lua NotoSansJP-Regular.otf deps/edopro/gframe/CGUITTFont/bundled_font.cpp
+printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+printf '\norg.gradle.jvmargs=-Xmx4096M\n' >> gradle.properties
+# NDK specified by source repository; keep original core API.
+ndk="$ANDROID_HOME/ndk/21.4.7075529"
+"$ndk/ndk-build" -j3 APP_ABI=arm64-v8a USE_BUNDLED_FONT=1 APP_OPTIM=debug
+test -f libs/arm64-v8a/libEDOProClient.so
+test -f libs/arm64-v8a/libocgcore.so
+cp libs/arm64-v8a/libocgcore.so src/main/assets/defaults/libocgcorev8.so
+# Build indexes expected by asset-copy code; no shared or original data directory.
+(cd src/main/assets/defaults; find . -mindepth 1 -type d -printf '%P\n' > ../index.txt; find . -mindepth 1 -printf '%P\n' > ../filelist.txt)
+touch src/main/assets/{indexu.txt,filelistu.txt}
+./gradlew --no-daemon assembleDebug
+APK="$(find build/outputs/apk/debug -name '*.apk' -print -quit)"
+test -s "$APK"
+mkdir -p "$here/artifact"
+cp "$APK" "$here/artifact/DMGX-Compatibility-Preview-arm64.apk"
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$here/artifact/DMGX-Compatibility-Preview-arm64.apk"
+"$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$here/artifact/DMGX-Compatibility-Preview-arm64.apk" | head -40
+unzip -l "$here/artifact/DMGX-Compatibility-Preview-arm64.apk" | grep -E 'lib/arm64-v8a/|assets/defaults/'
+sha256sum "$here/artifact/DMGX-Compatibility-Preview-arm64.apk"
