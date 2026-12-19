@@ -1,0 +1,40 @@
+name: Inspect public FFA core integration candidate
+on:
+  push:
+    branches: ['ffa-domain-compat']
+    paths: ['.github/workflows/ffa-domain-compat.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obtain public open-source engine only
+        run: |
+          set -eu
+          git clone --depth=1 https://github.com/DuelingDomain/dueling-domain-engine.git candidate
+          mkdir -p audit
+          git -C candidate rev-parse HEAD | tee audit/commit.txt
+          git -C candidate ls-files > audit/tree.txt
+          wc -l audit/tree.txt
+          grep -Ei 'patch|ocgapi|field\.h|premake|meson|cmake|readme|package\.json' audit/tree.txt | head -100 || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root=Path('candidate')
+          inventory=Path('audit/tree.txt').read_text().splitlines()
+          with zipfile.ZipFile('audit/core-source-review.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for name in inventory:
+                  p=root/name
+                  if p.is_symlink() or not p.is_file(): continue
+                  if p.name.lower() in ('license','copying','readme.md','package.json') or p.suffix.lower() in ('.patch','.diff','.cpp','.h','.hpp','.cc','.c','.md','.sh','.ts','.js','.json'):
+                      if p.stat().st_size<=5_000_000 and not any(t in p.parts for t in ('node_modules','assets','images','cards','card-scripts','scripts-db')):
+                          z.write(p,name)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-source-ffa-core-review
+          path: audit/
+          retention-days: 3
