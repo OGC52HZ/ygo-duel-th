@@ -14,10 +14,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
-          cache-disabled: true
       - name: Unpack original network lab source and run TCP tests
         run: |
           mkdir -p lab
@@ -208,11 +204,30 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - name: Build standalone Android test APK
+      - name: Build standalone Android test APK directly with SDK tools
         run: |
+          set -euo pipefail
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
           cd lab
-          gradle --no-daemon assembleDebug
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          BT="$SDK/build-tools/36.0.0"
+          ANDROID_JAR="$SDK/platforms/android-36/android.jar"
+          mkdir -p build/direct/classes build/direct/dex app/build/outputs/apk/debug
+          sed 's/<manifest /<manifest package="org.dmgx.networklab" /' app/src/main/AndroidManifest.xml > build/direct/AndroidManifest.xml
+          "$BT/aapt2" compile --dir app/src/main/res -o build/direct/res.zip
+          "$BT/aapt2" link -I "$ANDROID_JAR" --manifest build/direct/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 36 --version-code 1 --version-name 0.1-network-lab -o build/direct/unsigned.apk build/direct/res.zip
+          javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR" -d build/direct/classes $(find app/src/main/java -name '*.java')
+          jar cf build/direct/classes.jar -C build/direct/classes .
+          "$BT/d8" --release --lib "$ANDROID_JAR" --min-api 26 --output build/direct/dex build/direct/classes.jar
+          zip -j build/direct/unsigned.apk build/direct/dex/classes*.dex
+          "$BT/zipalign" -f 4 build/direct/unsigned.apk build/direct/aligned.apk
+          keytool -genkeypair -keystore build/direct/debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=DMGX Network Lab Debug,O=Test,C=TH'
+          APK=app/build/outputs/apk/debug/DMGX-Network-Lab-v0.1-debug.apk
+          "$BT/apksigner" sign --ks build/direct/debug.keystore --ks-pass pass:android --key-pass pass:android --out "$APK" build/direct/aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/zipalign" -c 4 "$APK"
+          "$BT/aapt" dump badging "$APK" | head -20
+          sha256sum "$APK"
       - uses: actions/upload-artifact@v4
         with:
           name: DMGX-Network-Lab-debug-NOT-EDOPro
