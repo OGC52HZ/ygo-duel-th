@@ -27,7 +27,20 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y lua5.3
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;21.4.7075529"
+          SDK="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl --fail --retry 3 -L -o "$RUNNER_TEMP/sdk.zip" https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $RUNNER_TEMP/sdk.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/sdk.zip" -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$MANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$MANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;21.4.7075529"
       - name: Compile and verify original native client in isolated package
         run: bash android-integration/build-android-baseline.sh edopro-android
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,37 @@
+name: Native FFA Java integration gate
+on:
+  push:
+    branches: [ffa-android-integration]
+    paths: ['android-integration/ffa/**','.github/workflows/native-ffa-jni.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  jni-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/checkout@v4
+        with:
+          repository: DuelingDomain/dueling-domain-engine
+          ref: 1e6940f98bc866483bb5dc6dabf7648849ac97e8
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: efc21aa433b88cd35b7c37db4072a35c58d9d435
+          path: candidate-core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lua/lua
+          ref: 75ea9ccbea7c4886f30da147fb67b693b2624c26
+          path: candidate-lua
+          persist-credentials: false
+      - run: bash android-integration/ffa/build-jni.sh candidate candidate-core candidate-lua /tmp/ffa-jni
