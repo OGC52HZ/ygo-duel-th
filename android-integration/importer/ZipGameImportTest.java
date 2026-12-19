@@ -74,6 +74,32 @@ public final class ZipGameImportTest {
             check(locale.accepted==2&&locale.skipped==1,"locale installs texts under Thai only");
             check(new File(dir,"cardsTH.cdb").isFile(),"locale database staged");
         }finally{ZipGameImport.deleteStage(dir);}
-        System.out.println("PASS: "+tests+" ZIP import assertions");
+        dir=stage();
+        try{
+            var skin=ZipGameImport.extractSkin(new ByteArrayInputStream(zip(Map.of(
+                "skin/Neon Test/skin.xml",text("<skin/>"),
+                "skin/Neon Test/textures/bg.png",new byte[]{1},
+                "skin/Neon Test/install.sh",text("blocked"),
+                "config/system.conf",text("blocked")))),dir);
+            check(skin.accepted==2&&skin.skipped==2,"skin data only");
+            check(new File(dir,"Neon Test/skin.xml").isFile(),"skin ready for private import");
+            check(!new File(dir,"Neon Test/install.sh").exists(),"no skin executable");
+        }finally{ZipGameImport.deleteStage(dir);}
+        dir=stage();
+        try{
+            byte[] deck=text("#created by CI\n#main\n12345\n#extra\n!side\n");
+            File f=GameFileTransfer.importFile(dir,"เด็ค.ydk",new ByteArrayInputStream(deck));
+            check(f.getName().equals("เด็ค.ydk"),"SAF deck import");
+            File f2=GameFileTransfer.importFile(dir,"เด็ค.ydk",new ByteArrayInputStream(deck));
+            check(!f2.equals(f)&&f.exists()&&f2.exists(),"duplicate name creates copy");
+            File replay=GameFileTransfer.importFile(dir,"test.yrpX",new ByteArrayInputStream(text("yrpX-test")));
+            check(replay.getParentFile().getName().equals("replay"),"replay import");
+            check(GameFileTransfer.files(dir).length==3,"private deck/replay export listing");
+            for(String name:new String[]{"../bad.ydk","bad.so","bad.yrp","bad.ydk"}){
+                boolean blocked=false;try{GameFileTransfer.importFile(dir,name,new ByteArrayInputStream(text("invalid")));}catch(IOException e){blocked=true;}
+                check(blocked,"unsafe/invalid SAF file rejected");
+            }
+        }finally{ZipGameImport.deleteStage(dir);}
+        System.out.println("PASS: "+tests+" ZIP and private-file assertions");
     }
 }

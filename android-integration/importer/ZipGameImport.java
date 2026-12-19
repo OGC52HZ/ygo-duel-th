@@ -28,6 +28,9 @@ public final class ZipGameImport {
     public static Result extractLocale(InputStream input,File stage)throws IOException{
         return extractMode(input,stage,2);
     }
+    public static Result extractSkin(InputStream input,File stage)throws IOException{
+        return extractMode(input,stage,3);
+    }
     private static Result extractMode(InputStream input, File stage, int mode) throws IOException {
         if(input == null || !stage.isDirectory() || stage.list() == null || stage.list().length != 0)
             throw new IOException("Import stage must be empty");
@@ -96,6 +99,12 @@ public final class ZipGameImport {
                 }
             }
         }
+        if(mode==3){
+            File[] skins=stage.listFiles();
+            if(skins==null||skins.length==0)throw new IOException("No skin directories");
+            for(File dir:skins)if(!dir.isDirectory()||!new File(dir,"skin.xml").isFile())
+                throw new IOException("Each skin must include skin.xml");
+        }
         return result;
     }
     private static String sanitize(String name) throws IOException {
@@ -119,6 +128,14 @@ public final class ZipGameImport {
             if(!path.startsWith(prefix))return null;
             String rel=path.substring(prefix.length());
             return rel.equals("strings.conf")||rel.equals("cardsTH.cdb")?rel:null;
+        }
+        if(mode==3){
+            if(!path.startsWith("skin/"))return null;
+            String rel=path.substring(5);String[] seg=rel.split("/");
+            if(seg.length<2||seg[0].length()>120)return null;
+            String name=seg[seg.length-1].toLowerCase(Locale.ROOT);
+            if(name.equals("skin.xml")&&seg.length==2)return rel;
+            return name.matches(".*\\.(png|jpe?g|gif|txt)")?rel:null;
         }
         if(mode==1) {
             String rel=null;

@@ -1,28 +1,49 @@
 --- a/src/main/java/io.github.edo9300.edopro/MainActivity.java
 +++ b/src/main/java/io.github.edo9300.edopro/MainActivity.java
-@@ -118,7 +118,12 @@
+@@ -118,10 +118,18 @@
              .setCancelable(false)
              .setNegativeButton("ออก", (d,w) -> finish());
          if(loaded) {
 -            dialog.setPositiveButton("เล่นเกม", (d,w) -> getWorkingDirectory());
+-            dialog.setNeutralButton("ไฟล์เสริม ZIP", (d,w) ->
+-                new AlertDialog.Builder(this).setTitle("เพิ่มไฟล์ในสำเนาทดสอบ")
+-                .setItems(new String[]{"ชุดเสียง","เมนู/การ์ดภาษาไทย"},(a,b)->openLabZip(b==0?IMPORT_VOICE_ZIP:IMPORT_THAI_ZIP)).show());
 +            dialog.setPositiveButton("เล่นเกม", (d,w) ->
 +                new AlertDialog.Builder(this).setTitle("เลือกโหมด")
 +                .setItems(new String[]{"EDOPro ปกติ — ระบบเสียงใหม่","Free-for-All 2D — 3/4 คน Host/Join"},(a,b)->{
 +                    if(b==0)getWorkingDirectory();
-+                    else startActivity(new Intent(this,io.github.edo9300.edopro.ffa.FfaRoomActivity.class));
-+                }).show());
-             dialog.setNeutralButton("ไฟล์เสริม ZIP", (d,w) ->
-                 new AlertDialog.Builder(this).setTitle("เพิ่มไฟล์ในสำเนาทดสอบ")
-                 .setItems(new String[]{"ชุดเสียง","เมนู/การ์ดภาษาไทย"},(a,b)->openLabZip(b==0?IMPORT_VOICE_ZIP:IMPORT_THAI_ZIP)).show());
++                    else startActivityForResult(new Intent(this,io.github.edo9300.edopro.ffa.FfaRoomActivity.class),84);
++                }).setOnCancelListener(x->showLabStart()).show());
++            dialog.setNeutralButton("จัดการข้อมูล", (d,w) ->
++                new AlertDialog.Builder(this).setTitle("ข้อมูลในสำเนาทดสอบ")
++                .setItems(new String[]{"ชุดเสียง ZIP","เมนู/การ์ดภาษาไทย ZIP","นำเข้า/ส่งออกเด็คและรีเพลย์"},(a,b)->{
++                    if(b<2)openLabZip(b==0?IMPORT_VOICE_ZIP:IMPORT_THAI_ZIP);
++                    else startActivityForResult(new Intent(this,GameFilesActivity.class),84);
++                }).setOnCancelListener(x->showLabStart()).show());
+         } else dialog.setPositiveButton("นำเข้า EDOPro ZIP", (d,w) -> openLabZip(IMPORT_GAME_ZIP));
+         dialog.show();
+     }
+@@ -256,6 +264,7 @@
+ 
+ 	@SuppressWarnings("ResultOfMethodCallIgnored")
+ 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
++        if(requestCode==84){showLabStart();return;}
+         if(requestCode==IMPORT_GAME_ZIP || requestCode==IMPORT_VOICE_ZIP || requestCode==IMPORT_THAI_ZIP) {
+             if(resultCode==Activity.RESULT_OK && data!=null && data.getData()!=null)
+                 importLabZip(data.getData(),requestCode);
 --- a/src/main/AndroidManifest.xml
 +++ b/src/main/AndroidManifest.xml
-@@ -172,6 +172,11 @@
+@@ -172,6 +172,15 @@
  				android:name="android.app.lib_name"
  				android:value="EDOProClient" />
  		</activity>
 +        <activity android:name=".ffa.FfaRoomActivity"
 +            android:exported="false"
 +            android:configChanges="orientation|keyboardHidden|screenSize"
++            android:screenOrientation="sensorLandscape"
++            android:theme="@style/AppTheme" />
++        <activity android:name=".GameFilesActivity"
++            android:exported="false"
 +            android:screenOrientation="sensorLandscape"
 +            android:theme="@style/AppTheme" />
  		<activity

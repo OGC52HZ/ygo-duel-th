@@ -17,8 +17,8 @@ if [ "${DMGX_VOICE:-0}" = 1 ]; then
  git -C deps/edopro apply "$here/../audio-integration/voice-events.patch"
  git apply --check "$here/importer/import-ui.patch"
  git apply "$here/importer/import-ui.patch"
- cp "$here/importer/ZipGameImport.java" "$here/importer/SnapshotConfig.java" src/main/java/io.github.edo9300.edopro/
- javac -encoding UTF-8 -d /tmp/dmgx-import-test "$here/importer/ZipGameImport.java" "$here/importer/ZipGameImportTest.java"
+ cp "$here/importer/ZipGameImport.java" "$here/importer/SnapshotConfig.java" "$here/importer/GameFileTransfer.java" "$here/importer/GameFilesActivity.java" src/main/java/io.github.edo9300.edopro/
+ javac -encoding UTF-8 -d /tmp/dmgx-import-test "$here/importer/ZipGameImport.java" "$here/importer/GameFileTransfer.java" "$here/importer/ZipGameImportTest.java"
  java -cp /tmp/dmgx-import-test io.github.edo9300.edopro.ZipGameImportTest
 fi
 if [ "${DMGX_FFA:-0}" = 1 ]; then
