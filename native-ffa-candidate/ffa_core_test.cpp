@@ -97,4 +97,63 @@ static void run(unsigned n) {
     OCG_DestroyDuel(duel);
     std::cout<<"PASS real "<<n<<"-seat FFA initial decks, LP, hands, turn rotation and one eliminated seat"<<std::endl;
 }
-int main() { run(3); run(4); }
+
+static void battle(unsigned n) {
+    OCG_DuelOptions opt{}; opt.seed[0]=11; opt.seed[1]=22; opt.seed[2]=33; opt.seed[3]=44;
+    opt.flags=DUEL_MODE_MR5; opt.team1={8000,5,1}; opt.team2={8000,5,1};
+    opt.cardReader=card_data; opt.scriptReader=script_reader; opt.logHandler=logger;
+    OCG_Duel d=nullptr; require(OCG_CreateDuel(&d,&opt)==OCG_DUEL_CREATION_SUCCESS,"battle duel create");
+    lua_check(d,n==3?"Debug.SetupDuelists(3,0,1,2)":"Debug.SetupDuelists(4,0,1,2,3)");
+    for(uint8_t p=0;p<n;++p) for(unsigned i=0;i<40;++i) {
+        OCG_NewCardInfo c{p,0,100000001u+p*100u+i,p,LOCATION_DECK,0,POS_FACEDOWN_DEFENSE}; OCG_DuelNewCard(d,&c);
+    }
+    OCG_NewCardInfo attacker{0,0,100001001,0,LOCATION_MZONE,2,POS_FACEUP_ATTACK};
+    OCG_DuelNewCard(d,&attacker);
+    require(OCG_DuelQueryCount(d,0,LOCATION_MZONE)==1,"attacker established");
+    OCG_StartDuel(d);
+    bool attack_started=false, attacked=false, damaged=false, checked=false;
+    unsigned idle=0;
+    for(unsigned step=0;step<1500 && !checked;++step) {
+        int status=OCG_DuelProcess(d); uint32_t len=0;
+        const auto* msg=static_cast<const uint8_t*>(OCG_DuelGetMessage(d,&len));
+        uint8_t waiting=0; int32_t choice=-1;
+        for(uint32_t off=0;off<len;) {
+            require(len-off>=4,"battle framing"); uint32_t sz=0; std::memcpy(&sz,msg+off,4); off+=4;
+            require(sz>0 && sz<=len-off,"battle message size"); uint8_t id=msg[off];
+            require(id!=MSG_RETRY,"battle retry");
+            if(id==MSG_SELECT_IDLECMD || id==MSG_SELECT_CHAIN || id==MSG_SELECT_BATTLECMD || id==MSG_SELECT_YESNO) waiting=id;
+            if(id==MSG_SELECT_OPTION) {
+                waiting=id; require(sz>=3,"option count framing"); unsigned count=msg[off+2];
+                require(sz>=3+8*count,"option value framing");
+                for(unsigned j=0;j<count;++j) { uint64_t v=0; std::memcpy(&v,msg+off+3+j*8,8); if(v==(0xFFFF0000u|(n-1))) choice=j; }
+                require(choice>=0,"all living enemy seats offered for direct attack");
+            }
+            if(id==201) { require(sz>=2 && msg[off+1]==n-1,"attack targets chosen real seat"); attacked=true; }
+            if(id==MSG_DAMAGE) { require(sz>=6 && msg[off+1]==n-1,"damage targets chosen real seat"); damaged=true; }
+            off+=sz;
+        }
+        require(status!=OCG_DUEL_STATUS_END,"unexpected battle end");
+        if(status!=OCG_DUEL_STATUS_AWAITING) continue;
+        if(attacked && damaged) {
+            for(unsigned p=0;p<n;++p) {
+                std::string q="assert(Duel.MPGetLP("+std::to_string(p)+")=="+(p==n-1?"7000":"8000")+")";
+                lua_check(d,q.c_str());
+            }
+            checked=true; break;
+        }
+        int32_t answer=0;
+        if(waiting==MSG_SELECT_IDLECMD) {
+            unsigned expected=idle%n; auto q="assert(Duel.MPTurnSeat()=="+std::to_string(expected)+")"; lua_check(d,q.c_str());
+            answer=idle==n?6:7; ++idle;
+        } else if(waiting==MSG_SELECT_BATTLECMD && !attack_started) { answer=1; attack_started=true; }
+        else if(waiting==MSG_SELECT_CHAIN) answer=-1;
+        else if(waiting==MSG_SELECT_OPTION) answer=choice;
+        else if(waiting==MSG_SELECT_YESNO) answer=1;
+        else { std::cerr<<"Battle prompt "<<int(waiting)<<"\n"; require(false,"unhandled battle prompt"); }
+        OCG_DuelSetResponse(d,&answer,sizeof(answer));
+    }
+    require(checked && attacked && damaged,"real battle damage verified");
+    OCG_DestroyDuel(d); std::cout<<"PASS real "<<n<<"-seat direct attack hits selected opponent only: 8000 -> 7000"<<std::endl;
+}
+int main() { run(3); run(4); battle(3); battle(4); }
+
