@@ -1,0 +1,37 @@
+name: Port and test FFA on user's exact upstream core
+on:
+  push:
+    branches: [ffa-domain-compat]
+    paths: ['.github/workflows/ffa-user-core-port.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-port:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: DuelingDomain/dueling-domain-engine
+          ref: 1e6940f98bc866483bb5dc6dabf7648849ac97e8
+          path: candidate
+          persist-credentials: false
+      - name: Checkout exact upstream base as uploaded user core
+        run: |
+          git init core-input
+          git -C core-input fetch --depth=1 https://github.com/edo9300/ygopro-core.git e7f3e9b461c09c1aca63a291883bb33ac21d6f58
+          git -C core-input checkout --detach FETCH_HEAD
+          git -C core-input submodule update --init --recursive --depth 1
+      - name: Build and verify port
+        run: bash native-ffa-candidate/build_user_core.sh candidate core-input /tmp/ffa-port
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-ffa-user-port-reports
+          path: |
+            /tmp/ffa-port/*.txt
+            /tmp/ffa-port/*.report
+            /tmp/ffa-port/*.trace
+          retention-days: 3
