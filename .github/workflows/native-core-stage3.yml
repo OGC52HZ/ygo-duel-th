@@ -1,0 +1,35 @@
+name: DMGX native core stage 3 - regression, not an APK
+on:
+  push:
+    branches: ['ffa-native-stage3']
+    paths:
+      - 'native-core-stage3/**'
+      - '.github/workflows/native-core-stage3.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout exact public upstream OCGCore and Lua submodule
+        run: |
+          git init core-input
+          git -C core-input fetch --depth=1 https://github.com/edo9300/ygopro-core.git e7f3e9b461c09c1aca63a291883bb33ac21d6f58
+          git -C core-input checkout --detach FETCH_HEAD
+          git -C core-input submodule update --init --recursive --depth 1
+      - name: Build both real native engines and compare original vs patched behavior
+        run: bash native-core-stage3/build_and_test.sh core-input test-results
+      - name: Upload reports (no game data, no APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DMGX-native-core-stage3-regression-reports
+          path: |
+            test-results/*.report
+            test-results/*.trace
+            test-results/trace_hashes.txt
+          retention-days: 3
+          if-no-files-found: warn
