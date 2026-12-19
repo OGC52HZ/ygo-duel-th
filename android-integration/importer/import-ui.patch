@@ -1,16 +1,17 @@
 --- a/src/main/java/io.github.edo9300.edopro/MainActivity.java
 +++ b/src/main/java/io.github.edo9300.edopro/MainActivity.java
-@@ -51,6 +51,9 @@
+@@ -51,6 +51,10 @@
  	final int CHOOSE_WORKING_DIR = 2;
  	final int CHOOSE_DATA_DIR = 3;
  	final int REAUTHORIZE_DATA_DIR = 4;
 +    private static final int IMPORT_GAME_ZIP = 81;
 +    private static final int IMPORT_VOICE_ZIP = 82;
++    private static final int IMPORT_THAI_ZIP = 83;
 +    private boolean importing = false;
  
  	@RequiresApi(Build.VERSION_CODES.R)
  	private void showFileManager() {
-@@ -100,8 +103,102 @@
+@@ -100,8 +104,106 @@
  		super.onCreate(savedInstanceState);
  		// Multiplayer lab: reject externally supplied paths and always use the private sandbox.
  		parameter = new ArrayList<>();
@@ -31,7 +32,9 @@
 +            .setNegativeButton("ออก", (d,w) -> finish());
 +        if(loaded) {
 +            dialog.setPositiveButton("เล่นเกม", (d,w) -> getWorkingDirectory());
-+            dialog.setNeutralButton("เพิ่มแพ็กเสียง ZIP", (d,w) -> openLabZip(IMPORT_VOICE_ZIP));
++            dialog.setNeutralButton("ไฟล์เสริม ZIP", (d,w) ->
++                new AlertDialog.Builder(this).setTitle("เพิ่มไฟล์ในสำเนาทดสอบ")
++                .setItems(new String[]{"ชุดเสียง","เมนู/การ์ดภาษาไทย"},(a,b)->openLabZip(b==0?IMPORT_VOICE_ZIP:IMPORT_THAI_ZIP)).show());
 +        } else dialog.setPositiveButton("นำเข้า EDOPro ZIP", (d,w) -> openLabZip(IMPORT_GAME_ZIP));
 +        dialog.show();
 +    }
@@ -46,7 +49,8 @@
 +        catch(Exception e){ Toast.makeText(this,"ไม่พบตัวเลือกไฟล์ของ Android",Toast.LENGTH_LONG).show(); showLabStart(); }
 +    }
 +
-+    private void importLabZip(Uri uri, boolean voiceOnly) {
++    private void importLabZip(Uri uri, int mode) {
++        final boolean voiceOnly=mode==IMPORT_VOICE_ZIP, localeOnly=mode==IMPORT_THAI_ZIP;
 +        if(importing) return;
 +        importing = true;
 +        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
@@ -61,17 +65,18 @@
 +                if(!stage.mkdir())throw new IOException("Cannot create private staging directory");
 +                ZipGameImport.Result result;
 +                try(java.io.InputStream in = getContentResolver().openInputStream(uri)){
-+                    result=ZipGameImport.extract(in,stage,voiceOnly);
++                    result=localeOnly?ZipGameImport.extractLocale(in,stage):ZipGameImport.extract(in,stage,voiceOnly);
 +                }
-+                if(voiceOnly) {
-+                    File parent = new File(root,"sound");
++                if(voiceOnly || localeOnly) {
++                    File parent = new File(root,voiceOnly?"sound":"config/languages");
 +                    if(!parent.isDirectory() && !parent.mkdirs())throw new IOException("Cannot create sound folder");
-+                    File dest = new File(parent,"voice");
++                    File dest = new File(parent,voiceOnly?"voice":"Thai");
 +                    // Retain old voice files that are not replaced. Keep previous tree in a private backup.
 +                    if(dest.isDirectory()) ZipGameImport.mergeMissing(dest,stage);
 +                    installStagedTree(stage,dest);
 +                } else {
 +                    // Only happens before a full game data import. Preserve any prior preview directory.
++                    SnapshotConfig.freeze(stage);
 +                    installStagedTree(stage,root);
 +                    File marker = new File(getFilesDir(),"assets_copied");
 +                    if(marker.exists()&&!marker.delete())throw new IOException("Cannot reset test package asset marker");
@@ -80,7 +85,7 @@
 +                runOnUiThread(() -> {
 +                    importing=false; progress.dismiss();
 +                    Toast.makeText(this,"คัดลอกสำเร็จ "+result.accepted+" ไฟล์ (ข้าม "+result.skipped+" รายการ)",Toast.LENGTH_LONG).show();
-+                    if(voiceOnly) showLabStart();
++                    if(voiceOnly||localeOnly) showLabStart();
 +                    else {
 +                        working_directory=root.getPath(); data_directory=null;
 +                        copyCertificate();
@@ -115,13 +120,13 @@
  
  	protected void checkPermission() {
  		final List<String> missingPermissions = new ArrayList<>();
-@@ -154,8 +251,21 @@
+@@ -154,8 +256,21 @@
  
  	@SuppressWarnings("ResultOfMethodCallIgnored")
  	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-+        if(requestCode==IMPORT_GAME_ZIP || requestCode==IMPORT_VOICE_ZIP) {
++        if(requestCode==IMPORT_GAME_ZIP || requestCode==IMPORT_VOICE_ZIP || requestCode==IMPORT_THAI_ZIP) {
 +            if(resultCode==Activity.RESULT_OK && data!=null && data.getData()!=null)
-+                importLabZip(data.getData(), requestCode==IMPORT_VOICE_ZIP);
++                importLabZip(data.getData(),requestCode);
 +            else showLabStart();
 +            return;
 +        }
@@ -137,11 +142,12 @@
  				try {
  					var file = new File(getFilesDir(), "assets_copied");
  					if (file.exists() || file.createNewFile()) {
-@@ -322,7 +432,10 @@
+@@ -322,7 +437,11 @@
  			}
  			working_directory = isolated.getPath();
  			data_directory = null;
 -			copyAssetsPrompt(working_directory);
++            SnapshotConfig.freeze(isolated);
 +			if(!new File(isolated,"libocgcorev8.so").isFile()) {
 +                copyCertificate();
 +                copyAssets(working_directory,false);

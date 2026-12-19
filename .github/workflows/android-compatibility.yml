@@ -19,6 +19,24 @@ jobs:
           path: edopro-android
           submodules: recursive
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: DuelingDomain/dueling-domain-engine
+          ref: 1e6940f98bc866483bb5dc6dabf7648849ac97e8
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: efc21aa433b88cd35b7c37db4072a35c58d9d435
+          path: candidate-core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lua/lua
+          ref: 75ea9ccbea7c4886f30da147fb67b693b2624c26
+          path: candidate-lua
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,10 +59,10 @@ jobs:
           yes | "$MANAGER" --licenses >/dev/null
           set -o pipefail
           "$MANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;21.4.7075529"
-      - name: Compile and verify voice-enabled legacy client in isolated package
-        run: DMGX_VOICE=1 bash android-integration/build-android-baseline.sh edopro-android
+      - name: Compile and verify voice client and separate local FFA lab
+        run: DMGX_VOICE=1 DMGX_FFA=1 bash android-integration/build-android-baseline.sh edopro-android
       - uses: actions/upload-artifact@v4
         with:
-          name: Android-voice-preview-NOT-FFA
+          name: Android-local-FFA-voice-LAB-NOT-ONLINE
           path: android-integration/artifact/*.apk
           retention-days: 3

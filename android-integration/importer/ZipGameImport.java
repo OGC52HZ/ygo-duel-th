@@ -23,6 +23,12 @@ public final class ZipGameImport {
     }
     /** A newly created private stage directory is required. */
     public static Result extract(InputStream input, File stage, boolean voiceOnly) throws IOException {
+        return extractMode(input,stage,voiceOnly?1:0);
+    }
+    public static Result extractLocale(InputStream input,File stage)throws IOException{
+        return extractMode(input,stage,2);
+    }
+    private static Result extractMode(InputStream input, File stage, int mode) throws IOException {
         if(input == null || !stage.isDirectory() || stage.list() == null || stage.list().length != 0)
             throw new IOException("Import stage must be empty");
         Result result = new Result();
@@ -36,7 +42,7 @@ public final class ZipGameImport {
             while((entry = zip.getNextEntry()) != null) {
                 if(++entries > MAX_ENTRIES) throw new IOException("Too many ZIP entries");
                 String path = sanitize(entry.getName());
-                String relative = select(path, voiceOnly);
+                String relative = select(path, mode);
                 if(entry.isDirectory()) relative = null;
                 File dest = null;
                 OutputStream out = null;
@@ -68,7 +74,7 @@ public final class ZipGameImport {
             }
         }
         if(result.accepted == 0) throw new IOException("No supported files in ZIP");
-        if(!voiceOnly) {
+        if(mode==0) {
             File cdb = new File(stage,"expansions/cards.cdb");
             if(!cdb.isFile()) cdb = new File(stage,"cards.cdb");
             if(!cdb.isFile() || !new File(stage,"config").isDirectory() ||
@@ -79,6 +85,15 @@ public final class ZipGameImport {
                 while(got<16 && (read=cdbStream.read(magic,got,16-got))>0)got+=read;
                 if(got!=16 || !Arrays.equals(magic,"SQLite format 3\0".getBytes("US-ASCII")))
                     throw new IOException("cards.cdb is not SQLite");
+            }
+        }
+        if(mode==2){
+            File cdb=new File(stage,"cardsTH.cdb");
+            if(cdb.isFile()){
+                try(InputStream in=new FileInputStream(cdb)){
+                    byte[] m=new byte[16];int n=0,d;while(n<16&&(d=in.read(m,n,16-n))>0)n+=d;
+                    if(n!=16||!Arrays.equals(m,"SQLite format 3\0".getBytes("US-ASCII")))throw new IOException("Invalid locale DB");
+                }
             }
         }
         return result;
@@ -95,11 +110,17 @@ public final class ZipGameImport {
         if(path.startsWith("EDOPro/")) path=path.substring("EDOPro/".length());
         return path;
     }
-    private static String select(String path, boolean voiceOnly) {
+    private static String select(String path, int mode) {
         if(path.isEmpty()) return null;
         String lower=path.toLowerCase(Locale.ROOT);
         for(String p:path.split("/")) if(p.startsWith(".") || p.equals("__MACOSX")) return null;
-        if(voiceOnly) {
+        if(mode==2){
+            String prefix="config/languages/Thai/";
+            if(!path.startsWith(prefix))return null;
+            String rel=path.substring(prefix.length());
+            return rel.equals("strings.conf")||rel.equals("cardsTH.cdb")?rel:null;
+        }
+        if(mode==1) {
             String rel=null;
             if(path.startsWith("sound/voice/")) rel=path.substring(12);
             // Previous 8-file pack uses legacy names directly beneath sound/.

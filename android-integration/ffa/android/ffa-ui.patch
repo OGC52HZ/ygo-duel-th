@@ -1,0 +1,30 @@
+--- a/src/main/java/io.github.edo9300.edopro/MainActivity.java
++++ b/src/main/java/io.github.edo9300.edopro/MainActivity.java
+@@ -118,7 +118,12 @@
+             .setCancelable(false)
+             .setNegativeButton("ออก", (d,w) -> finish());
+         if(loaded) {
+-            dialog.setPositiveButton("เล่นเกม", (d,w) -> getWorkingDirectory());
++            dialog.setPositiveButton("เล่นเกม", (d,w) ->
++                new AlertDialog.Builder(this).setTitle("เลือกโหมด")
++                .setItems(new String[]{"EDOPro ปกติ — ระบบเสียงใหม่","Free-for-All Lab — 3/4 คนเครื่องเดียว"},(a,b)->{
++                    if(b==0)getWorkingDirectory();
++                    else startActivity(new Intent(this,io.github.edo9300.edopro.ffa.FfaRoomActivity.class));
++                }).show());
+             dialog.setNeutralButton("ไฟล์เสริม ZIP", (d,w) ->
+                 new AlertDialog.Builder(this).setTitle("เพิ่มไฟล์ในสำเนาทดสอบ")
+                 .setItems(new String[]{"ชุดเสียง","เมนู/การ์ดภาษาไทย"},(a,b)->openLabZip(b==0?IMPORT_VOICE_ZIP:IMPORT_THAI_ZIP)).show());
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -172,6 +172,11 @@
+ 				android:name="android.app.lib_name"
+ 				android:value="EDOProClient" />
+ 		</activity>
++        <activity android:name=".ffa.FfaRoomActivity"
++            android:exported="false"
++            android:configChanges="orientation|keyboardHidden|screenSize"
++            android:screenOrientation="sensorLandscape"
++            android:theme="@style/AppTheme" />
+ 		<activity
+ 			android:name=".AssetCopy"
+ 			android:exported="false"

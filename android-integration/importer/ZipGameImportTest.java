@@ -65,6 +65,15 @@ public final class ZipGameImportTest {
             check(Files.readString(new File(second,"phase_dp.wav").toPath()).equals("new"),"new clip wins");
             check(new File(second,"opponent/phase_ep.wav").isFile(),"unreplaced previous clip retained");
         }finally{ZipGameImport.deleteStage(first);ZipGameImport.deleteStage(second);}
+        dir=stage();
+        try {
+            var locale=ZipGameImport.extractLocale(new ByteArrayInputStream(zip(Map.of(
+                "EDOPro/config/languages/Thai/cardsTH.cdb",text("SQLite format 3\0"),
+                "EDOPro/config/languages/Thai/strings.conf",text("Thai menu"),
+                "EDOPro/expansions/cardsTH.cdb",text("incorrect install path")))),dir);
+            check(locale.accepted==2&&locale.skipped==1,"locale installs texts under Thai only");
+            check(new File(dir,"cardsTH.cdb").isFile(),"locale database staged");
+        }finally{ZipGameImport.deleteStage(dir);}
         System.out.println("PASS: "+tests+" ZIP import assertions");
     }
 }
