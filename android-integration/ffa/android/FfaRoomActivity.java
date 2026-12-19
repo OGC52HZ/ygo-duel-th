@@ -14,14 +14,20 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import java.io.File;
+import java.net.*;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Real-core LOCAL test arena, not a production online mode.
- * A pass-device screen precedes every prompt; non-current hands never enter the UI.
+ * Isolated 2D FFA arena. Local pass-device or host-authoritative direct TLS room.
+ * Legacy duel client, data and its modes remain separate.
  */
 public final class FfaRoomActivity extends Activity {
     private static final int DARK=0xff08121c,PANEL=0xff142738,INK=0xffe6eef7,TEAL=0xff23c5c4,GOLD=0xffffcd62;
@@ -40,6 +46,16 @@ public final class FfaRoomActivity extends Activity {
     private LinearLayout root,deckRows; private RadioGroup seatMode;
     private final Spinner[] deckChoices=new Spinner[4];
     private File[] deckFiles;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private FfaLan.Gate gate;
+    private FfaLan.Server server;
+    private FfaLan.Client peer;
+    private AndroidRoomTls roomTls;
+    private int onlineMode=0,networkEpoch=0;
+    private boolean netBusy=false;
+    private String peerHost,peerInvite;
+    private int peerPort;
+    private final Runnable pollTask=()->pollNetwork();
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -74,9 +90,10 @@ public final class FfaRoomActivity extends Activity {
     }
     private interface Work { Object call() throws Exception; }
     private void showSetup(){
-        screen("DM + GX DUEL • Free-for-All Lab",true);
-        root.addView(text("ดวลเครื่องเดียวแบบส่งเครื่องให้ผู้เล่นถัดไป • 8,000 LP แยกฝ่าย • MR2020",14,INK));
-        root.addView(text("รุ่นทดสอบ: ยังไม่รองรับออนไลน์ทุกเครือข่ายและการ์ดทุกเอฟเฟกต์",12,GOLD));
+        screen("DM + GX DUEL • Free-for-All 2D",true);
+        root.addView(text("ดวลเครื่องเดียว หรือ Host/Join ผ่านเครือข่ายโดยตรง • 8,000 LP แยกฝ่าย • MR2020",14,INK));
+        root.addView(text("รุ่นทดสอบ: ยังไม่รองรับทุกเอฟเฟกต์หรือ NAT relay; เจ้าห้องเลือกเด็คให้ทุกที่นั่ง",12,GOLD));
+        root.addView(button("เข้าห้องออนไลน์ / LAN",this::showJoin));
         seatMode=new RadioGroup(this);seatMode.setOrientation(RadioGroup.HORIZONTAL);
         for(int n=3;n<=4;n++){RadioButton b=new RadioButton(this);b.setText(n+" คน");b.setTextColor(INK);b.setId(n);seatMode.addView(b);}
         seatMode.check(seats);root.addView(seatMode);
@@ -92,20 +109,131 @@ public final class FfaRoomActivity extends Activity {
             deckChoices[i]=spinner;deckRows.addView(row);row.setVisibility(i<seats?View.VISIBLE:View.GONE);
         }
         seatMode.setOnCheckedChangeListener((group,id)->{seats=id;for(int i=0;i<4;i++)deckRows.getChildAt(i).setVisibility(i<seats?View.VISIBLE:View.GONE);});
-        root.addView(button("เริ่มการดวลจริง",()->{
-            final int n=seats;File[] chosen=new File[n];for(int i=0;i<n;i++)chosen[i]=deckFiles[deckChoices[i].getSelectedItemPosition()];
-            runWork(()->{
-                if(handle!=0){NativeFfa.close(handle);handle=0;}
-                thumbnails.evictAll();
-                source=new AndroidCardSource(new File(getFilesDir(),"multiplayer_lab"));
-                int[][] main=new int[n][],extra=new int[n][];
-                for(int i=0;i<n;i++){AndroidCardSource.Deck d=source.deck(chosen[i]);main[i]=d.main;extra[i]=d.extra;}
-                long[] seed=new long[4];SecureRandom rng=new SecureRandom();for(int i=0;i<4;i++)seed[i]=rng.nextLong();
-                handle=NativeFfa.create(source,n,seed,main,extra);
-                return NativeFfa.snapshot(handle,0);
-            },v->pass((int[])v));
+        root.addView(button("เริ่มดวลเครื่องเดียว",()->startRoom(false,0)));
+        root.addView(button("สร้างห้อง Host / LAN",()->{
+            EditText port=new EditText(this);port.setInputType(InputType.TYPE_CLASS_NUMBER);port.setText("7912");
+            new AlertDialog.Builder(this).setTitle("พอร์ตของห้องดวล").setView(port)
+                .setPositiveButton("สร้าง",(d,w)->{try{int n=Integer.parseInt(port.getText().toString());if(n<1024||n>65535)throw new IllegalArgumentException();startRoom(true,n);}
+                    catch(RuntimeException e){Toast.makeText(this,"พอร์ตต้องอยู่ระหว่าง 1024–65535",Toast.LENGTH_SHORT).show();}}).setNegativeButton("ยกเลิก",null).show();
         }));
         root.addView(button("กลับ",this::finish));
+    }
+    private void startRoom(boolean host,int port){
+        final int n=seats;File[] chosen=new File[n];for(int i=0;i<n;i++)chosen[i]=deckFiles[deckChoices[i].getSelectedItemPosition()];
+        onlineMode=host?1:0;
+        runWork(()->{
+            if(handle!=0){NativeFfa.close(handle);handle=0;}
+            thumbnails.evictAll();
+            source=new AndroidCardSource(new File(getFilesDir(),"multiplayer_lab"));
+            int[][] main=new int[n][],extra=new int[n][];
+            for(int i=0;i<n;i++){AndroidCardSource.Deck d=source.deck(chosen[i]);main[i]=d.main;extra[i]=d.extra;}
+            long[] seed=new long[4];SecureRandom rng=new SecureRandom();for(int i=0;i<4;i++)seed[i]=rng.nextLong();
+            handle=NativeFfa.create(source,n,seed,main,extra);
+            if(host){
+                gate=new FfaLan.Gate(handle,n);roomTls=new AndroidRoomTls();
+                server=new FfaLan.Server(roomTls.context,roomTls.certificate,gate,n,new InetSocketAddress(port));
+                return null;
+            }
+            return NativeFfa.snapshot(handle,0);
+        },v->{if(host)showHostLobby();else pass((int[])v);});
+    }
+    private static String addresses(){
+        List<String> out=new ArrayList<>();
+        try{
+            Enumeration<NetworkInterface> nets=NetworkInterface.getNetworkInterfaces();
+            while(nets!=null&&nets.hasMoreElements()){
+                NetworkInterface net=nets.nextElement();if(!net.isUp()||net.isLoopback())continue;
+                Enumeration<InetAddress> a=net.getInetAddresses();
+                while(a.hasMoreElements()){
+                    InetAddress ip=a.nextElement();
+                    if(ip.isLoopbackAddress()||ip.isLinkLocalAddress()||ip.isMulticastAddress())continue;
+                    out.add(ip.getHostAddress());
+                }
+            }
+        }catch(Exception ignored){}
+        return out.isEmpty()?"ไม่พบ IP ของเครือข่าย":String.join("\n",out);
+    }
+    private void showHostLobby(){
+        screen("ห้องดวล Host • "+seats+" คน",true);
+        root.addView(text("IP บนเครื่องนี้ (เลือก IP ที่เครื่องอื่นเข้าถึงได้):\n"+addresses()+"\nพอร์ต "+server.port(),15,INK));
+        root.addView(text("ส่งรหัสเชิญของแต่ละที่นั่งเป็นการส่วนตัว ห้ามใช้ร่วมกัน • ไม่เปิดพอร์ตเราเตอร์อัตโนมัติ",12,GOLD));
+        for(int i=1;i<seats;i++){
+            final String invite=server.invite(i);
+            root.addView(button("คัดลอกรหัสผู้เล่น "+(i+1)+(server.connected(i)?" • เชื่อมต่อแล้ว":""),()->{
+                ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("DMGX Invite",invite));
+                Toast.makeText(this,"คัดลอกแล้ว",Toast.LENGTH_SHORT).show();
+            }));
+        }
+        root.addView(button("ตรวจผู้เล่น",this::showHostLobby));
+        root.addView(button("เข้าสนามของเจ้าห้อง (ผู้เล่น 1)",()->runWork(()->gate.poll(0),v->showNetworkView((FfaLan.View)v))));
+        root.addView(button("ปิดห้อง",()->{closeRoom();showSetup();}));
+    }
+    private EditText field(String hint,int type){
+        EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setHintTextColor(0xffaabdd0);e.setTextColor(INK);
+        e.setInputType(type);root.addView(e);return e;
+    }
+    private void showJoin(){
+        screen("เข้าห้องดวล • 2D",true);
+        root.addView(text("ใช้ IP และพอร์ตของเจ้าห้อง (LAN/Hotspot หรือ IP ที่เข้าถึงได้จริง) และรหัสที่นั่งส่วนตัว",14,INK));
+        EditText host=field("IP / ชื่อโฮสต์",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        EditText port=field("พอร์ต",InputType.TYPE_CLASS_NUMBER);port.setText("7912");
+        EditText token=field("รหัสที่นั่ง",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        root.addView(button("เชื่อมต่อ",()->{
+            try{
+                peerHost=host.getText().toString().trim();peerPort=Integer.parseInt(port.getText().toString());peerInvite=token.getText().toString().trim();
+                if(peerHost.isEmpty()||peerPort<1||peerPort>65535)throw new IllegalArgumentException("IP/พอร์ตไม่ถูกต้อง");
+                FfaLan.Invite.parse(peerInvite);onlineMode=2;connectPeer();
+            }catch(Exception e){Toast.makeText(this,"ตรวจ IP พอร์ต และรหัสเชิญ",Toast.LENGTH_LONG).show();}
+        }));
+        root.addView(button("กลับ",this::showSetup));
+    }
+    private void connectPeer(){
+        runWork(()->{
+            if(peer!=null)peer.close();
+            if(source==null)source=new AndroidCardSource(new File(getFilesDir(),"multiplayer_lab"));
+            peer=new FfaLan.Client(peerHost,peerPort,FfaLan.Invite.parse(peerInvite));
+            return peer.poll();
+        },v->showNetworkView((FfaLan.View)v));
+    }
+    private FfaLan.View networkPoll()throws Exception{return onlineMode==1?gate.poll(0):peer.poll();}
+    private void showNetworkView(FfaLan.View v){
+        if(onlineMode==0||destroyed)return;
+        pendingState=v.state;activeViewer=v.seat;picked.clear();
+        if(v.state[9]!=0){failure(new IllegalStateException("Core หยุดทำงาน"));return;}
+        if(v.state[3]>=-1&&v.state[7]<0){
+            screen("จบการดวล");root.addView(text(v.state[3]==-1?"ผลเสมอ":"ผู้เล่น "+(v.state[3]+1)+" ชนะ!",24,GOLD));
+            root.addView(button("กลับ",()->{closeRoom();showSetup();}));return;
+        }
+        try{prompt=v.prompt.length==0?null:FfaPrompt.parse(v.prompt,v.state[10]);}
+        catch(RuntimeException e){failure(e);return;}
+        renderBoard();
+        schedulePoll();
+    }
+    private void schedulePoll(){ui.removeCallbacks(pollTask);if(onlineMode!=0&&!destroyed)ui.postDelayed(pollTask,1600);}
+    private void pollNetwork(){
+        if(onlineMode==0||destroyed||netBusy)return;
+        final int epoch=networkEpoch;netBusy=true;
+        worker.submit(()->{
+            try{
+                FfaLan.View v=networkPoll();
+                runOnUiThread(()->{
+                    if(destroyed||epoch!=networkEpoch)return;
+                    netBusy=false;
+                    if(!Arrays.equals(pendingState,v.state))showNetworkView(v);else schedulePoll();
+                });
+            }catch(Exception e){runOnUiThread(()->{
+                if(destroyed||epoch!=networkEpoch)return;netBusy=false;networkDisconnected(e);
+            });}
+        });
+    }
+    private void networkDisconnected(Throwable e){
+        ui.removeCallbacks(pollTask);screen("การเชื่อมต่อขัดข้อง");
+        root.addView(text("ตรวจเครือข่ายและเจ้าห้อง • การดวลไม่ได้เลือกคำสั่งแทนผู้เล่น",14,INK));
+        root.addView(text(e.getMessage()==null?"ขาดการเชื่อมต่อ":e.getMessage(),12,GOLD));
+        if(onlineMode==2)root.addView(button("เชื่อมต่อที่นั่งเดิมอีกครั้ง",this::connectPeer));
+        else if(onlineMode==1)root.addView(button("ลองรีเฟรช",()->runWork(()->gate.poll(0),v->showNetworkView((FfaLan.View)v))));
+        root.addView(button("ออก",()->{closeRoom();showSetup();}));
     }
     private void pass(int[] s){
         pendingState=s;prompt=null;picked.clear();activeViewer=-1;
@@ -217,6 +345,10 @@ public final class FfaRoomActivity extends Activity {
             }
         }
         handScroll.addView(hand);board.addView(handScroll);
+        if(p==null){
+            commands.addView(text("รอคำสั่งผู้เล่น "+(s[7]+1),16,GOLD));
+            commands.addView(text("อัปเดตอัตโนมัติจากเจ้าห้อง",12,INK));
+        }else{
         commands.addView(text(p.title,17,GOLD));
         for(int i=0;i<p.choices.size();i++){
             final int idx=i;FfaPrompt.Choice c=p.choices.get(i);
@@ -235,6 +367,7 @@ public final class FfaRoomActivity extends Activity {
             commands.addView(button("ยืนยัน",()->respond(new ArrayList<>(picked))));
             if(p.cancel)commands.addView(button("ยกเลิก",()->respond(Collections.emptyList())));
         }
+        }
         commands.addView(button("ออกจากการดวลทดลอง",()->new AlertDialog.Builder(this).setMessage("ยืนยันออกจากการดวลนี้?")
             .setPositiveButton("ออก",(d,w)->{closeRoom();showSetup();}).setNegativeButton("เล่นต่อ",null).show()));
     }
@@ -242,8 +375,29 @@ public final class FfaRoomActivity extends Activity {
         final byte[] response;
         try{response=prompt.response(list);}catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_SHORT).show();return;}
         final int seq=pendingState[6],seat=activeViewer;
-        runWork(()->{NativeFfa.respond(handle,seat,seq,response);return NativeFfa.snapshot(handle,0);},v->pass((int[])v));
+        if(onlineMode!=0){
+            ui.removeCallbacks(pollTask);
+            // Reject stale polling callbacks and avoid replacing a newly submitted selection.
+            networkEpoch++;netBusy=false;
+            final List<Integer> selected=new ArrayList<>(list);
+            final int epoch=networkEpoch;
+            screen("กำลังส่งคำสั่งไปยังเจ้าห้อง…");
+            worker.submit(()->{
+                try{
+                    FfaLan.View v=onlineMode==1?gate.submit(0,seq,selected):peer.submit(seq,selected);
+                    runOnUiThread(()->{if(!destroyed&&epoch==networkEpoch)showNetworkView(v);});
+                }catch(Exception e){runOnUiThread(()->{if(!destroyed&&epoch==networkEpoch)networkDisconnected(e);});}
+            });
+        }else runWork(()->{NativeFfa.respond(handle,seat,seq,response);return NativeFfa.snapshot(handle,0);},v->pass((int[])v));
     }
-    private void closeRoom(){worker.submit(()->{long h=handle;handle=0;if(h!=0)NativeFfa.close(h);});}
+    private void closeRoom(){
+        ui.removeCallbacks(pollTask);networkEpoch++;onlineMode=0;netBusy=false;
+        worker.submit(()->{
+            if(peer!=null){peer.close();peer=null;}
+            if(server!=null){server.close();server=null;}
+            if(roomTls!=null){roomTls.close();roomTls=null;}
+            gate=null;long h=handle;handle=0;if(h!=0)NativeFfa.close(h);
+        });
+    }
     @Override protected void onDestroy(){destroyed=true;try{closeRoom();}finally{worker.shutdown();}super.onDestroy();}
 }

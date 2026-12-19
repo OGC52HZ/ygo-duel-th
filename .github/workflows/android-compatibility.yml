@@ -59,10 +59,10 @@ jobs:
           yes | "$MANAGER" --licenses >/dev/null
           set -o pipefail
           "$MANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;21.4.7075529"
-      - name: Compile and verify voice client and separate local FFA lab
+      - name: Compile and verify voice client and separate direct FFA 2D lab
         run: DMGX_VOICE=1 DMGX_FFA=1 bash android-integration/build-android-baseline.sh edopro-android
       - uses: actions/upload-artifact@v4
         with:
-          name: Android-local-FFA-voice-LAB-NOT-ONLINE
+          name: Android-direct-FFA-2D-voice-LAB
           path: android-integration/artifact/*.apk
           retention-days: 3

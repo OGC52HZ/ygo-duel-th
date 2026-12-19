@@ -1,0 +1,6 @@
+# FFA 2D direct-room experimental integration
+- 3/4 seats, separate 8,000 LP. The legacy EDOPro client and its original two-side engine remain separate.
+- Host picks the decks from their imported snapshot, opens the room and privately distributes one invitation per remote seat. Clients choose the host's reachable IP/port and their seat invitation. No player is asked for an account, a public relay, router configuration, or paid hosting.
+- Standard TLS with ephemeral Android Keystore certificate; invitation pins the certificate and contains a randomly generated 256-bit secret unique to the seat. The host alone runs the native core. Only that seat's filtered snapshot and prompt can be received. Host validates the prompt sequence, seat, and typed choices before submitting to the engine. Reconnecting with the same invite is possible after prior connection closes.
+- Direct LAN, hotspot or reachable IP only; carrier NAT/firewalls may prevent cross-network connection. This is not a hosted matchmaking service. Do not publish invites or enable public router forwarding.
+- Current FFA UI is original 2D, uses imported image and text when available, no 3D or new card art. Some native card prompts and scripts remain unsupported and stop rather than fabricate an answer. The test requires real Android devices for Android Keystore and mobile-network validation.

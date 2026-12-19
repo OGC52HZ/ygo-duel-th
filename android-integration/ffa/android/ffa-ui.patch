@@ -7,7 +7,7 @@
 -            dialog.setPositiveButton("เล่นเกม", (d,w) -> getWorkingDirectory());
 +            dialog.setPositiveButton("เล่นเกม", (d,w) ->
 +                new AlertDialog.Builder(this).setTitle("เลือกโหมด")
-+                .setItems(new String[]{"EDOPro ปกติ — ระบบเสียงใหม่","Free-for-All Lab — 3/4 คนเครื่องเดียว"},(a,b)->{
++                .setItems(new String[]{"EDOPro ปกติ — ระบบเสียงใหม่","Free-for-All 2D — 3/4 คน Host/Join"},(a,b)->{
 +                    if(b==0)getWorkingDirectory();
 +                    else startActivity(new Intent(this,io.github.edo9300.edopro.ffa.FfaRoomActivity.class));
 +                }).show());

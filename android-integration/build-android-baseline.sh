@@ -26,11 +26,11 @@ if [ "${DMGX_FFA:-0}" = 1 ]; then
  git apply --check "$here/ffa/android/ffa-ui.patch"
  git apply "$here/ffa/android/ffa-ui.patch"
  mkdir -p src/main/java/io.github.edo9300.edopro/ffa
- cp "$here/ffa/java/io/github/edo9300/edopro/ffa/"{NativeFfa,FfaPrompt}.java "$here/ffa/android/"*.java src/main/java/io.github.edo9300.edopro/ffa/
+ cp "$here/ffa/java/io/github/edo9300/edopro/ffa/"{NativeFfa,FfaPrompt,FfaLan}.java "$here/ffa/android/"*.java src/main/java/io.github.edo9300.edopro/ffa/
 fi
 artifact=DMGX-Compatibility-Preview-arm64
 if [ "${DMGX_VOICE:-0}" = 1 ]; then artifact=DMGX-Voice-Preview-arm64; fi
-if [ "${DMGX_FFA:-0}" = 1 ]; then artifact=DMGX-Local-FFA-Voice-Lab-arm64; fi
+if [ "${DMGX_FFA:-0}" = 1 ]; then artifact=DMGX-Direct-FFA-2D-Voice-Lab-arm64; fi
 # Build one ABI for modern ARM64 Android phones first. Do not bundle user's assets.
 python3 - <<'PY'
 from pathlib import Path
@@ -38,7 +38,7 @@ import os
 p=Path("build.gradle")
 s=p.read_text().replace("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'","abiFilters 'arm64-v8a'").replace('DM + GX Multiplayer Lab - BASELINE','DM + GX DUEL - Compatibility Preview')
 if os.environ.get("DMGX_VOICE")=="1": s=s.replace("DM + GX DUEL - Compatibility Preview","DM + GX DUEL - Voice Preview")
-if os.environ.get("DMGX_FFA")=="1": s=s.replace("DM + GX DUEL - Voice Preview","DM + GX DUEL - FFA Local Lab").replace("minSdkVersion 16","minSdkVersion 26")
+if os.environ.get("DMGX_FFA")=="1": s=s.replace("DM + GX DUEL - Voice Preview","DM + GX DUEL - FFA 2D Direct Lab").replace("minSdkVersion 16","minSdkVersion 26")
 p.write_text(s)
 PY
 if [ ! -d deps/edopro/ocgcore ] && [ -f deps/edopro/subprojects/ocgcore/Android.mk ]; then
