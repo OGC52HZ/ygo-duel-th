@@ -1,0 +1,178 @@
+﻿event,side,filepath,trigger
+duel_start,any,sound/voice/duel_start.wav,MSG_START
+select_battle_command,any,sound/voice/select_battle_command.wav,MSG_SELECT_BATTLECMD
+select_main_command,any,sound/voice/select_main_command.wav,MSG_SELECT_IDLECMD
+select_effect_response,any,sound/voice/select_effect_response.wav,MSG_SELECT_EFFECTYN
+select_yes_no,any,sound/voice/select_yes_no.wav,MSG_SELECT_YESNO
+select_option,any,sound/voice/select_option.wav,MSG_SELECT_OPTION
+select_card,any,sound/voice/select_card.wav,MSG_SELECT_CARD
+select_unselect_card,any,sound/voice/select_unselect_card.wav,MSG_SELECT_UNSELECT_CARD
+select_chain,any,sound/voice/select_chain.wav,MSG_SELECT_CHAIN
+select_zone,any,sound/voice/select_zone.wav,MSG_SELECT_PLACE
+select_disabled_zone,any,sound/voice/select_disabled_zone.wav,MSG_SELECT_DISFIELD
+select_position,any,sound/voice/select_position.wav,MSG_SELECT_POSITION
+select_tribute,any,sound/voice/select_tribute.wav,MSG_SELECT_TRIBUTE
+select_counter,any,sound/voice/select_counter.wav,MSG_SELECT_COUNTER
+select_material_total,any,sound/voice/select_material_total.wav,MSG_SELECT_SUM
+sort_cards,any,sound/voice/sort_cards.wav,MSG_SORT_CARD
+sort_chain,any,sound/voice/sort_chain.wav,MSG_SORT_CHAIN
+reveal_deck_top,any,sound/voice/reveal_deck_top.wav,MSG_CONFIRM_DECKTOP
+reveal_deck_top,self,sound/voice/self/reveal_deck_top.wav,MSG_CONFIRM_DECKTOP
+reveal_deck_top,opponent,sound/voice/opponent/reveal_deck_top.wav,MSG_CONFIRM_DECKTOP
+reveal_extra_top,any,sound/voice/reveal_extra_top.wav,MSG_CONFIRM_EXTRATOP
+reveal_extra_top,self,sound/voice/self/reveal_extra_top.wav,MSG_CONFIRM_EXTRATOP
+reveal_extra_top,opponent,sound/voice/opponent/reveal_extra_top.wav,MSG_CONFIRM_EXTRATOP
+reveal_cards,any,sound/voice/reveal_cards.wav,MSG_CONFIRM_CARDS
+reveal_cards,self,sound/voice/self/reveal_cards.wav,MSG_CONFIRM_CARDS
+reveal_cards,opponent,sound/voice/opponent/reveal_cards.wav,MSG_CONFIRM_CARDS
+shuffle_deck,any,sound/voice/shuffle_deck.wav,MSG_SHUFFLE_DECK
+shuffle_deck,self,sound/voice/self/shuffle_deck.wav,MSG_SHUFFLE_DECK
+shuffle_deck,opponent,sound/voice/opponent/shuffle_deck.wav,MSG_SHUFFLE_DECK
+shuffle_hand,any,sound/voice/shuffle_hand.wav,MSG_SHUFFLE_HAND
+shuffle_hand,self,sound/voice/self/shuffle_hand.wav,MSG_SHUFFLE_HAND
+shuffle_hand,opponent,sound/voice/opponent/shuffle_hand.wav,MSG_SHUFFLE_HAND
+shuffle_extra,any,sound/voice/shuffle_extra.wav,MSG_SHUFFLE_EXTRA
+shuffle_extra,self,sound/voice/self/shuffle_extra.wav,MSG_SHUFFLE_EXTRA
+shuffle_extra,opponent,sound/voice/opponent/shuffle_extra.wav,MSG_SHUFFLE_EXTRA
+swap_grave_deck,any,sound/voice/swap_grave_deck.wav,MSG_SWAP_GRAVE_DECK
+swap_grave_deck,self,sound/voice/self/swap_grave_deck.wav,MSG_SWAP_GRAVE_DECK
+swap_grave_deck,opponent,sound/voice/opponent/swap_grave_deck.wav,MSG_SWAP_GRAVE_DECK
+reverse_deck,any,sound/voice/reverse_deck.wav,MSG_REVERSE_DECK
+deck_top_changed,any,sound/voice/deck_top_changed.wav,MSG_DECK_TOP
+deck_top_changed,self,sound/voice/self/deck_top_changed.wav,MSG_DECK_TOP
+deck_top_changed,opponent,sound/voice/opponent/deck_top_changed.wav,MSG_DECK_TOP
+shuffle_set_cards,any,sound/voice/shuffle_set_cards.wav,MSG_SHUFFLE_SET_CARD
+change_position,any,sound/voice/change_position.wav,MSG_POS_CHANGE
+change_position,self,sound/voice/self/change_position.wav,MSG_POS_CHANGE
+change_position,opponent,sound/voice/opponent/change_position.wav,MSG_POS_CHANGE
+set_card,any,sound/voice/set_card.wav,MSG_SET
+set_card,self,sound/voice/self/set_card.wav,MSG_SET
+set_card,opponent,sound/voice/opponent/set_card.wav,MSG_SET
+swap_cards,any,sound/voice/swap_cards.wav,MSG_SWAP
+disable_zone,any,sound/voice/disable_zone.wav,MSG_FIELD_DISABLED
+normal_summon,any,sound/voice/normal_summon.wav,MSG_SUMMONING
+normal_summon,self,sound/voice/self/normal_summon.wav,MSG_SUMMONING
+normal_summon,opponent,sound/voice/opponent/normal_summon.wav,MSG_SUMMONING
+normal_summon_success,any,sound/voice/normal_summon_success.wav,MSG_SUMMONED
+special_summon,any,sound/voice/special_summon.wav,MSG_SPSUMMONING
+special_summon,self,sound/voice/self/special_summon.wav,MSG_SPSUMMONING
+special_summon,opponent,sound/voice/opponent/special_summon.wav,MSG_SPSUMMONING
+special_summon_success,any,sound/voice/special_summon_success.wav,MSG_SPSUMMONED
+flip_summon,any,sound/voice/flip_summon.wav,MSG_FLIPSUMMONING
+flip_summon,self,sound/voice/self/flip_summon.wav,MSG_FLIPSUMMONING
+flip_summon,opponent,sound/voice/opponent/flip_summon.wav,MSG_FLIPSUMMONING
+flip_summon_success,any,sound/voice/flip_summon_success.wav,MSG_FLIPSUMMONED
+activate_effect,any,sound/voice/activate_effect.wav,MSG_CHAINING
+activate_effect,self,sound/voice/self/activate_effect.wav,MSG_CHAINING
+activate_effect,opponent,sound/voice/opponent/activate_effect.wav,MSG_CHAINING
+chain_link,any,sound/voice/chain_link.wav,MSG_CHAINED
+resolve_chain,any,sound/voice/resolve_chain.wav,MSG_CHAIN_SOLVING
+chain_resolved,any,sound/voice/chain_resolved.wav,MSG_CHAIN_SOLVED
+chain_end,any,sound/voice/chain_end.wav,MSG_CHAIN_END
+chain_negated,any,sound/voice/chain_negated.wav,MSG_CHAIN_NEGATED
+chain_disabled,any,sound/voice/chain_disabled.wav,MSG_CHAIN_DISABLED
+random_selection,any,sound/voice/random_selection.wav,MSG_RANDOM_SELECTED
+card_selected,any,sound/voice/card_selected.wav,MSG_CARD_SELECTED
+become_target,any,sound/voice/become_target.wav,MSG_BECOME_TARGET
+draw_card,any,sound/voice/draw_card.wav,MSG_DRAW
+draw_card,self,sound/voice/self/draw_card.wav,MSG_DRAW
+draw_card,opponent,sound/voice/opponent/draw_card.wav,MSG_DRAW
+take_damage,any,sound/voice/take_damage.wav,MSG_DAMAGE
+take_damage,self,sound/voice/self/take_damage.wav,MSG_DAMAGE
+take_damage,opponent,sound/voice/opponent/take_damage.wav,MSG_DAMAGE
+recover_lp,any,sound/voice/recover_lp.wav,MSG_RECOVER
+recover_lp,self,sound/voice/self/recover_lp.wav,MSG_RECOVER
+recover_lp,opponent,sound/voice/opponent/recover_lp.wav,MSG_RECOVER
+equip_card,any,sound/voice/equip_card.wav,MSG_EQUIP
+equip_card,self,sound/voice/self/equip_card.wav,MSG_EQUIP
+equip_card,opponent,sound/voice/opponent/equip_card.wav,MSG_EQUIP
+update_lp,any,sound/voice/update_lp.wav,MSG_LPUPDATE
+update_lp,self,sound/voice/self/update_lp.wav,MSG_LPUPDATE
+update_lp,opponent,sound/voice/opponent/update_lp.wav,MSG_LPUPDATE
+unequip_card,any,sound/voice/unequip_card.wav,MSG_UNEQUIP
+unequip_card,self,sound/voice/self/unequip_card.wav,MSG_UNEQUIP
+unequip_card,opponent,sound/voice/opponent/unequip_card.wav,MSG_UNEQUIP
+target_card,any,sound/voice/target_card.wav,MSG_CARD_TARGET
+target_card,self,sound/voice/self/target_card.wav,MSG_CARD_TARGET
+target_card,opponent,sound/voice/opponent/target_card.wav,MSG_CARD_TARGET
+cancel_target,any,sound/voice/cancel_target.wav,MSG_CANCEL_TARGET
+cancel_target,self,sound/voice/self/cancel_target.wav,MSG_CANCEL_TARGET
+cancel_target,opponent,sound/voice/opponent/cancel_target.wav,MSG_CANCEL_TARGET
+pay_lp_cost,any,sound/voice/pay_lp_cost.wav,MSG_PAY_LPCOST
+pay_lp_cost,self,sound/voice/self/pay_lp_cost.wav,MSG_PAY_LPCOST
+pay_lp_cost,opponent,sound/voice/opponent/pay_lp_cost.wav,MSG_PAY_LPCOST
+add_counter,any,sound/voice/add_counter.wav,MSG_ADD_COUNTER
+add_counter,self,sound/voice/self/add_counter.wav,MSG_ADD_COUNTER
+add_counter,opponent,sound/voice/opponent/add_counter.wav,MSG_ADD_COUNTER
+remove_counter,any,sound/voice/remove_counter.wav,MSG_REMOVE_COUNTER
+remove_counter,self,sound/voice/self/remove_counter.wav,MSG_REMOVE_COUNTER
+remove_counter,opponent,sound/voice/opponent/remove_counter.wav,MSG_REMOVE_COUNTER
+attack,any,sound/voice/attack.wav,MSG_ATTACK
+attack,self,sound/voice/self/attack.wav,MSG_ATTACK
+attack,opponent,sound/voice/opponent/attack.wav,MSG_ATTACK
+battle,any,sound/voice/battle.wav,MSG_BATTLE
+battle,self,sound/voice/self/battle.wav,MSG_BATTLE
+battle,opponent,sound/voice/opponent/battle.wav,MSG_BATTLE
+attack_negated,any,sound/voice/attack_negated.wav,MSG_ATTACK_DISABLED
+damage_step_start,any,sound/voice/damage_step_start.wav,MSG_DAMAGE_STEP_START
+damage_step_end,any,sound/voice/damage_step_end.wav,MSG_DAMAGE_STEP_END
+missed_effect,any,sound/voice/missed_effect.wav,MSG_MISSED_EFFECT
+coin_toss,any,sound/voice/coin_toss.wav,MSG_TOSS_COIN
+coin_toss,self,sound/voice/self/coin_toss.wav,MSG_TOSS_COIN
+coin_toss,opponent,sound/voice/opponent/coin_toss.wav,MSG_TOSS_COIN
+dice_roll,any,sound/voice/dice_roll.wav,MSG_TOSS_DICE
+dice_roll,self,sound/voice/self/dice_roll.wav,MSG_TOSS_DICE
+dice_roll,opponent,sound/voice/opponent/dice_roll.wav,MSG_TOSS_DICE
+rock_paper_scissors,any,sound/voice/rock_paper_scissors.wav,MSG_ROCK_PAPER_SCISSORS
+rock_paper_scissors_result,any,sound/voice/rock_paper_scissors_result.wav,MSG_HAND_RES
+announce_race,any,sound/voice/announce_race.wav,MSG_ANNOUNCE_RACE
+announce_attribute,any,sound/voice/announce_attribute.wav,MSG_ANNOUNCE_ATTRIB
+announce_card,any,sound/voice/announce_card.wav,MSG_ANNOUNCE_CARD
+announce_number,any,sound/voice/announce_number.wav,MSG_ANNOUNCE_NUMBER
+tag_swap,any,sound/voice/tag_swap.wav,MSG_TAG_SWAP
+tag_swap,self,sound/voice/self/tag_swap.wav,MSG_TAG_SWAP
+tag_swap,opponent,sound/voice/opponent/tag_swap.wav,MSG_TAG_SWAP
+phase_dp,any,sound/voice/phase_dp.wav,MSG_NEW_PHASE / PHASE_DRAW
+phase_dp,self,sound/voice/self/phase_dp.wav,MSG_NEW_PHASE / PHASE_DRAW
+phase_dp,opponent,sound/voice/opponent/phase_dp.wav,MSG_NEW_PHASE / PHASE_DRAW
+phase_sp,any,sound/voice/phase_sp.wav,MSG_NEW_PHASE / PHASE_STANDBY
+phase_sp,self,sound/voice/self/phase_sp.wav,MSG_NEW_PHASE / PHASE_STANDBY
+phase_sp,opponent,sound/voice/opponent/phase_sp.wav,MSG_NEW_PHASE / PHASE_STANDBY
+phase_m1,any,sound/voice/phase_m1.wav,MSG_NEW_PHASE / PHASE_MAIN1
+phase_m1,self,sound/voice/self/phase_m1.wav,MSG_NEW_PHASE / PHASE_MAIN1
+phase_m1,opponent,sound/voice/opponent/phase_m1.wav,MSG_NEW_PHASE / PHASE_MAIN1
+phase_bp,any,sound/voice/phase_bp.wav,MSG_NEW_PHASE / PHASE_BATTLE_START
+phase_bp,self,sound/voice/self/phase_bp.wav,MSG_NEW_PHASE / PHASE_BATTLE_START
+phase_bp,opponent,sound/voice/opponent/phase_bp.wav,MSG_NEW_PHASE / PHASE_BATTLE_START
+phase_m2,any,sound/voice/phase_m2.wav,MSG_NEW_PHASE / PHASE_MAIN2
+phase_m2,self,sound/voice/self/phase_m2.wav,MSG_NEW_PHASE / PHASE_MAIN2
+phase_m2,opponent,sound/voice/opponent/phase_m2.wav,MSG_NEW_PHASE / PHASE_MAIN2
+phase_ep,any,sound/voice/phase_ep.wav,MSG_NEW_PHASE / PHASE_END
+phase_ep,self,sound/voice/self/phase_ep.wav,MSG_NEW_PHASE / PHASE_END
+phase_ep,opponent,sound/voice/opponent/phase_ep.wav,MSG_NEW_PHASE / PHASE_END
+nextturn,any,sound/voice/nextturn.wav,Parsed event
+opponent_turn,any,sound/voice/opponent_turn.wav,Parsed event
+duel_win,any,sound/voice/duel_win.wav,Parsed event
+duel_lose,any,sound/voice/duel_lose.wav,Parsed event
+duel_draw,any,sound/voice/duel_draw.wav,Parsed event
+destroy_card,any,sound/voice/destroy_card.wav,Parsed event
+destroy_card,self,sound/voice/self/destroy_card.wav,Parsed event
+destroy_card,opponent,sound/voice/opponent/destroy_card.wav,Parsed event
+banish_card,any,sound/voice/banish_card.wav,Parsed event
+banish_card,self,sound/voice/self/banish_card.wav,Parsed event
+banish_card,opponent,sound/voice/opponent/banish_card.wav,Parsed event
+send_to_grave,any,sound/voice/send_to_grave.wav,Parsed event
+send_to_grave,self,sound/voice/self/send_to_grave.wav,Parsed event
+send_to_grave,opponent,sound/voice/opponent/send_to_grave.wav,Parsed event
+return_to_hand,any,sound/voice/return_to_hand.wav,Parsed event
+return_to_hand,self,sound/voice/self/return_to_hand.wav,Parsed event
+return_to_hand,opponent,sound/voice/opponent/return_to_hand.wav,Parsed event
+return_to_deck,any,sound/voice/return_to_deck.wav,Parsed event
+return_to_deck,self,sound/voice/self/return_to_deck.wav,Parsed event
+return_to_deck,opponent,sound/voice/opponent/return_to_deck.wav,Parsed event
+attach_material,any,sound/voice/attach_material.wav,Parsed event
+attach_material,self,sound/voice/self/attach_material.wav,Parsed event
+attach_material,opponent,sound/voice/opponent/attach_material.wav,Parsed event
+direct_attack,any,sound/voice/direct_attack.wav,Parsed event
+direct_attack,self,sound/voice/self/direct_attack.wav,Parsed event
+direct_attack,opponent,sound/voice/opponent/direct_attack.wav,Parsed event

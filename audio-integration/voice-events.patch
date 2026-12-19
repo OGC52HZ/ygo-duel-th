@@ -1,0 +1,405 @@
+--- a/gframe/duelclient.cpp
++++ b/gframe/duelclient.cpp
+@@ -1269,6 +1269,10 @@
+ 		return static_cast<T2>(BufferIO::Read<T1>(buf));
+ 	return BufferIO::Read<T2>(buf);
+ }
++#include "dmgx_voice_routes.h"
++inline bool PlayDMGXVoice(const char* key, int side = -1) {
++    return key && !mainGame->dInfo.isCatchingUp && gSoundManager && gSoundManager->PlayVoiceEvent(key, side);
++}
+ inline void Play(SoundManager::SFX sound) {
+ 	if(!mainGame->dInfo.isCatchingUp)
+ 		gSoundManager->PlaySoundEffect(sound);
+@@ -1344,6 +1348,28 @@
+ 		mainGame->dField.ReplaySwap();
+ 		is_swapping = false;
+ 	}
++    // All cues are optional and do not alter original protocol parsing or game state.
++    static int voiceTurn = -1;
++    bool voicePlayed = false;
++    const auto localSide = [&](int side) { return side < 0 || side > 1 ? -1 : static_cast<int>(mainGame->LocalPlayer(side)); };
++    const auto cue = dmgx_voice::route(curMsg);
++    const int voiceSide = localSide(dmgx_voice::controller(cue, pbuf, len));
++    const auto routeVoice = [&] { return PlayDMGXVoice(cue.key, voiceSide); };
++    if(curMsg == MSG_START) voiceTurn = -1;
++    if(curMsg == MSG_NEW_TURN && len >= 1) {
++        voiceTurn = pbuf[0] < 2 ? pbuf[0] : -1;
++        const int side = localSide(voiceTurn);
++        if(side >= 0) voicePlayed = PlayDMGXVoice(side == 0 ? "nextturn" : "opponent_turn");
++    } else if(curMsg == MSG_NEW_PHASE && len >= 2) {
++        const unsigned phase = unsigned(pbuf[0]) | (unsigned(pbuf[1]) << 8);
++        voicePlayed = PlayDMGXVoice(dmgx_voice::phase(phase), localSide(voiceTurn));
++    } else if(curMsg == MSG_WIN && len >= 1) {
++        const int side = localSide(pbuf[0]);
++        voicePlayed = PlayDMGXVoice(side < 0 ? "duel_draw" : side == 0 ? "duel_win" : "duel_lose");
++    } else if(curMsg != MSG_SUMMONING && curMsg != MSG_SPSUMMONING && curMsg != MSG_FLIPSUMMONING &&
++              curMsg != MSG_CHAINING && curMsg != MSG_ATTACK) {
++        voicePlayed = routeVoice();
++    }
+ 	switch(curMsg) {
+ 	case MSG_RETRY: {
+ 		if(!mainGame->dInfo.compat_mode) {
+@@ -1471,7 +1497,7 @@
+ 			mainGame->showcardcode = data;
+ 			mainGame->showcarddif = 0;
+ 			mainGame->showcard = 1;
+-			Play(SoundManager::SFX::ACTIVATE);
++			{ if(!voicePlayed) Play(SoundManager::SFX::ACTIVATE); }
+ 			mainGame->WaitFrameSignal(30, lock);
+ 			break;
+ 		}
+@@ -2690,7 +2716,7 @@
+ 		return true;
+ 	}
+ 	case MSG_SHUFFLE_DECK: {
+-		Play(SoundManager::SFX::SHUFFLE);
++		{ if(!voicePlayed) Play(SoundManager::SFX::SHUFFLE); }
+ 		const auto player = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		if(mainGame->dField.deck[player].size() < 2)
+ 			return true;
+@@ -2782,7 +2808,7 @@
+ 		auto lock = LockIf();
+ 		if(!mainGame->dInfo.isCatchingUp) {
+ 			if(count > 1)
+-				Play(SoundManager::SFX::SHUFFLE);
++				{ if(!voicePlayed) Play(SoundManager::SFX::SHUFFLE); }
+ 			for(int i = 0; i < 5; ++i) {
+ 				for(const auto& pcard : mainGame->dField.extra[player]) {
+ 					if(!(pcard->position & POS_FACEUP)) {
+@@ -2927,7 +2953,7 @@
+ 		return true;
+ 	}
+ 	case MSG_NEW_TURN: {
+-		Play(SoundManager::SFX::NEXT_TURN);
++		{ if(!voicePlayed) Play(SoundManager::SFX::NEXT_TURN); }
+ 		/*const auto player = */mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		auto lock = LockIf();
+ 		mainGame->dInfo.turn++;
+@@ -2959,7 +2985,7 @@
+ 		return true;
+ 	}
+ 	case MSG_NEW_PHASE: {
+-		Play(SoundManager::SFX::PHASE);
++		{ if(!voicePlayed) Play(SoundManager::SFX::PHASE); }
+ 		const auto phase = BufferIO::Read<uint16_t>(pbuf);
+ 		auto lock = LockIf();
+ 		mainGame->btnDP->setVisible(false);
+@@ -3049,12 +3075,16 @@
+ 		CoreUtils::loc_info current = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
+ 		current.controler = mainGame->LocalPlayer(current.controler);
+ 		const auto reason = BufferIO::Read<uint32_t>(pbuf);
+-		if (previous.location != current.location) {
+-			if (reason & REASON_DESTROY)
+-				Play(SoundManager::SFX::DESTROYED);
+-			else if (current.location & LOCATION_REMOVED)
+-				Play(SoundManager::SFX::BANISHED);
+-		}
++        if (previous.location != current.location) {
++            if (reason & REASON_DESTROY) {
++                if(!PlayDMGXVoice("destroy_card", previous.controler)) Play(SoundManager::SFX::DESTROYED);
++            } else if (current.location & LOCATION_REMOVED) {
++                if(!PlayDMGXVoice("banish_card", current.controler)) Play(SoundManager::SFX::BANISHED);
++            } else if(current.location & LOCATION_OVERLAY) PlayDMGXVoice("attach_material", current.controler);
++            else if(current.location == LOCATION_GRAVE) PlayDMGXVoice("send_to_grave", current.controler);
++            else if(current.location == LOCATION_HAND && previous.location != LOCATION_DECK) PlayDMGXVoice("return_to_hand", current.controler);
++            else if(current.location == LOCATION_DECK && previous.location) PlayDMGXVoice("return_to_deck", current.controler);
++        }
+ 		auto lock = LockIf();
+ 		if (previous.location == 0) {
+ 			ClientCard* pcard = new ClientCard{};
+@@ -3239,7 +3269,7 @@
+ 		return true;
+ 	}
+ 	case MSG_SET: {
+-		Play(SoundManager::SFX::SET);
++		{ if(!voicePlayed) Play(SoundManager::SFX::SET); }
+ 		/*const auto code = BufferIO::Read<uint32_t>(pbuf);*/
+ 		/*CoreUtils::loc_info info = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);*/
+ 		event_string = gDataManager->GetSysString(1601).data();
+@@ -3281,8 +3311,8 @@
+ 	case MSG_SUMMONING: {
+ 		const auto code = BufferIO::Read<uint32_t>(pbuf);
+ 		/*CoreUtils::loc_info info = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);*/
+-		if(!PlayChant(SoundManager::CHANT::SUMMON, code))
+-			Play(SoundManager::SFX::SUMMON);
++		if(!PlayChant(SoundManager::CHANT::SUMMON, code) && !routeVoice())
++			{ if(!voicePlayed) Play(SoundManager::SFX::SUMMON); }
+ 		if(!mainGame->dInfo.isCatchingUp) {
+ 			std::unique_lock<epro::mutex> lock(mainGame->gMutex);
+ 			event_string = epro::sprintf(gDataManager->GetSysString(1603), gDataManager->GetName(code));
+@@ -3303,8 +3333,8 @@
+ 	case MSG_SPSUMMONING: {
+ 		const auto code = BufferIO::Read<uint32_t>(pbuf);
+ 		/*CoreUtils::loc_info info = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);*/
+-		if(!code || !PlayChant(SoundManager::CHANT::SUMMON, code))
+-			Play(SoundManager::SFX::SPECIAL_SUMMON);
++		if((!code || !PlayChant(SoundManager::CHANT::SUMMON, code)) && !routeVoice())
++			{ if(!voicePlayed) Play(SoundManager::SFX::SPECIAL_SUMMON); }
+ 		if(!mainGame->dInfo.isCatchingUp) {
+ 			std::unique_lock<epro::mutex> lock(mainGame->gMutex);
+ 			event_string = epro::sprintf(gDataManager->GetSysString(1605), gDataManager->GetName(code));
+@@ -3327,8 +3357,8 @@
+ 		const auto code = BufferIO::Read<uint32_t>(pbuf);
+ 		CoreUtils::loc_info info = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
+ 		info.controler = mainGame->LocalPlayer(info.controler);
+-		if(!PlayChant(SoundManager::CHANT::SUMMON, code))
+-			Play(SoundManager::SFX::FLIP);
++		if(!PlayChant(SoundManager::CHANT::SUMMON, code) && !routeVoice())
++			{ if(!voicePlayed) Play(SoundManager::SFX::FLIP); }
+ 		ClientCard* pcard = mainGame->dField.GetCard(info.controler, info.location, info.sequence);
+ 		pcard->SetCode(code);
+ 		pcard->position = info.position;
+@@ -3353,8 +3383,8 @@
+ 	}
+ 	case MSG_CHAINING: {
+ 		const auto code = BufferIO::Read<uint32_t>(pbuf);
+-		if (!PlayChant(SoundManager::CHANT::ACTIVATE, code))
+-			Play(SoundManager::SFX::ACTIVATE);
++		if (!PlayChant(SoundManager::CHANT::ACTIVATE, code) && !routeVoice())
++			{ if(!voicePlayed) Play(SoundManager::SFX::ACTIVATE); }
+ 		CoreUtils::loc_info info = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
+ 		const auto cc = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto cl = BufferIO::Read<uint8_t>(pbuf);
+@@ -3544,7 +3574,7 @@
+ 			}
+ 		}
+ 		for(uint32_t i = 0; i < count; ++i) {
+-			Play(SoundManager::SFX::DRAW);
++			{ if(!voicePlayed) Play(SoundManager::SFX::DRAW); }
+ 			const auto pcard = deck.back();
+ 			deck.pop_back();
+ 			mainGame->dField.AddCard(pcard, player, LOCATION_HAND, 0);
+@@ -3558,7 +3588,7 @@
+ 		return true;
+ 	}
+ 	case MSG_DAMAGE: {
+-		Play(SoundManager::SFX::DAMAGE);
++		{ if(!voicePlayed) Play(SoundManager::SFX::DAMAGE); }
+ 		const auto player = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto val = BufferIO::Read<uint32_t>(pbuf);
+ 		int final = mainGame->dInfo.lp[player] - val;
+@@ -3582,7 +3612,7 @@
+ 		return true;
+ 	}
+ 	case MSG_RECOVER: {
+-		Play(SoundManager::SFX::RECOVER);
++		{ if(!voicePlayed) Play(SoundManager::SFX::RECOVER); }
+ 		const auto player = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto val = BufferIO::Read<uint32_t>(pbuf);
+ 		const int final = mainGame->dInfo.lp[player] + val;
+@@ -3604,7 +3634,7 @@
+ 		return true;
+ 	}
+ 	case MSG_EQUIP: {
+-		Play(SoundManager::SFX::EQUIP);
++		{ if(!voicePlayed) Play(SoundManager::SFX::EQUIP); }
+ 		CoreUtils::loc_info info1 = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
+ 		CoreUtils::loc_info info2 = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
+ 		ClientCard* pc1 = mainGame->dField.GetCard(mainGame->LocalPlayer(info1.controler), info1.location, info1.sequence);
+@@ -3687,7 +3717,7 @@
+ 		break;
+ 	}
+ 	case MSG_PAY_LPCOST: {
+-		Play(SoundManager::SFX::DAMAGE);
++		{ if(!voicePlayed) Play(SoundManager::SFX::DAMAGE); }
+ 		const auto player = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto cost = BufferIO::Read<uint32_t>(pbuf);
+ 		int final = mainGame->dInfo.lp[player] - cost;
+@@ -3710,7 +3740,7 @@
+ 		return true;
+ 	}
+ 	case MSG_ADD_COUNTER: {
+-		Play(SoundManager::SFX::COUNTER_ADD);
++		{ if(!voicePlayed) Play(SoundManager::SFX::COUNTER_ADD); }
+ 		const auto type = BufferIO::Read<uint16_t>(pbuf);
+ 		const auto c = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto l = BufferIO::Read<uint8_t>(pbuf);
+@@ -3731,7 +3761,7 @@
+ 		return true;
+ 	}
+ 	case MSG_REMOVE_COUNTER: {
+-		Play(SoundManager::SFX::COUNTER_REMOVE);
++		{ if(!voicePlayed) Play(SoundManager::SFX::COUNTER_REMOVE); }
+ 		const auto type = BufferIO::Read<uint16_t>(pbuf);
+ 		const auto c = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto l = BufferIO::Read<uint8_t>(pbuf);
+@@ -3755,12 +3785,13 @@
+ 		CoreUtils::loc_info info1 = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
+ 		info1.controler = mainGame->LocalPlayer(info1.controler);
+ 		mainGame->dField.attacker = mainGame->dField.GetCard(info1.controler, info1.location, info1.sequence);
+-		if(!PlayChant(SoundManager::CHANT::ATTACK, mainGame->dField.attacker->code))
+-			Play(SoundManager::SFX::ATTACK);
+-		if(mainGame->dInfo.isCatchingUp)
+-			return true;
+-		CoreUtils::loc_info info2 = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
+-		const bool is_direct = info2.location == 0;
++        if(mainGame->dInfo.isCatchingUp)
++            return true;
++        CoreUtils::loc_info info2 = CoreUtils::ReadLocInfo(pbuf, mainGame->dInfo.compat_mode);
++        const bool is_direct = info2.location == 0;
++        if(!PlayChant(SoundManager::CHANT::ATTACK, mainGame->dField.attacker->code) &&
++           !(is_direct && PlayDMGXVoice("direct_attack", info1.controler)) && !routeVoice())
++            Play(SoundManager::SFX::ATTACK);
+ 		info2.controler = mainGame->LocalPlayer(info2.controler);
+ 		std::unique_lock<epro::mutex> lock(mainGame->gMutex);
+ 		float sy;
+@@ -3848,7 +3879,7 @@
+ 	case MSG_TOSS_COIN: {
+ 		if(mainGame->dInfo.isCatchingUp)
+ 			return true;
+-		Play(SoundManager::SFX::COIN);
++		{ if(!voicePlayed) Play(SoundManager::SFX::COIN); }
+ 		/*const auto player = */mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto count = BufferIO::Read<uint8_t>(pbuf);
+ 		std::wstring text(gDataManager->GetSysString(1623));
+@@ -3866,7 +3897,7 @@
+ 	case MSG_TOSS_DICE: {
+ 		if(mainGame->dInfo.isCatchingUp)
+ 			return true;
+-		Play(SoundManager::SFX::DICE);
++		{ if(!voicePlayed) Play(SoundManager::SFX::DICE); }
+ 		/*const auto player = */mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
+ 		const auto count = BufferIO::Read<uint8_t>(pbuf);
+ 		std::wstring text(gDataManager->GetSysString(1624));
+--- a/gframe/sound_manager.h
++++ b/gframe/sound_manager.h
+@@ -69,6 +69,7 @@
+ 	bool IsUsable();
+ 	void RefreshBGMList();
+ 	void RefreshChantsList();
++	bool PlayVoiceEvent(const char* key, int side = -1);
+ 	void PlaySoundEffect(SFX sound);
+ 	void PlayBGM(BGM scene, bool loop = true);
+ 	bool PlayChant(CHANT chant, uint32_t code);
+--- a/gframe/sound_manager.cpp
++++ b/gframe/sound_manager.cpp
+@@ -192,6 +192,26 @@
+ 		}
+ 	}
+ }
++bool SoundManager::PlayVoiceEvent(const char* key, int side) {
++    if(!IsUsable() || !soundsEnabled || !key || !*key) return false;
++    // Fixed ASCII keys, never card names or user-controlled paths.
++    const std::string name(key);
++    if(name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) return false;
++    try {
++        const auto play = [&](const std::string& stem) {
++            for(const auto& ext : mixer->GetSupportedSoundExtensions()) {
++                const auto path = epro::format(EPRO_TEXT("{}{}.{}"), Utils::ToPathString("./sound/voice/"), Utils::ToPathString(stem), ext);
++                if(Utils::FileExists(path) && mixer->PlaySound(Utils::ToUTF8IfNeeded(path))) return true;
++            }
++            return false;
++        };
++        if(side >= 0 && side < 2 && play(std::string(side == 0 ? "self/" : "opponent/") + name)) return true;
++        return play(name);
++    } catch(...) {
++        // A missing/broken optional clip must never abort a duel.
++        return false;
++    }
++}
+ void SoundManager::PlaySoundEffect(SFX sound) {
+ 	if(!IsUsable())
+ 		return;
+--- /dev/null
++++ b/gframe/dmgx_voice_routes.h
+@@ -0,0 +1,99 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++// DM + GX optional cues: included after the client's original protocol constants.
++#pragma once
++namespace dmgx_voice {
++struct Cue { const char* key; int controllerOffset; };
++inline Cue route(unsigned message) {
++    switch(message) {
++    case MSG_START: return {"duel_start", -1};
++    case MSG_SELECT_BATTLECMD: return {"select_battle_command", -1};
++    case MSG_SELECT_IDLECMD: return {"select_main_command", -1};
++    case MSG_SELECT_EFFECTYN: return {"select_effect_response", -1};
++    case MSG_SELECT_YESNO: return {"select_yes_no", -1};
++    case MSG_SELECT_OPTION: return {"select_option", -1};
++    case MSG_SELECT_CARD: return {"select_card", -1};
++    case MSG_SELECT_UNSELECT_CARD: return {"select_unselect_card", -1};
++    case MSG_SELECT_CHAIN: return {"select_chain", -1};
++    case MSG_SELECT_PLACE: return {"select_zone", -1};
++    case MSG_SELECT_DISFIELD: return {"select_disabled_zone", -1};
++    case MSG_SELECT_POSITION: return {"select_position", -1};
++    case MSG_SELECT_TRIBUTE: return {"select_tribute", -1};
++    case MSG_SELECT_COUNTER: return {"select_counter", -1};
++    case MSG_SELECT_SUM: return {"select_material_total", -1};
++    case MSG_SORT_CARD: return {"sort_cards", -1};
++    case MSG_SORT_CHAIN: return {"sort_chain", -1};
++    case MSG_CONFIRM_DECKTOP: return {"reveal_deck_top", 0};
++    case MSG_CONFIRM_EXTRATOP: return {"reveal_extra_top", 0};
++    case MSG_CONFIRM_CARDS: return {"reveal_cards", 0};
++    case MSG_SHUFFLE_DECK: return {"shuffle_deck", 0};
++    case MSG_SHUFFLE_HAND: return {"shuffle_hand", 0};
++    case MSG_SHUFFLE_EXTRA: return {"shuffle_extra", 0};
++    case MSG_SWAP_GRAVE_DECK: return {"swap_grave_deck", 0};
++    case MSG_REVERSE_DECK: return {"reverse_deck", -1};
++    case MSG_DECK_TOP: return {"deck_top_changed", 0};
++    case MSG_SHUFFLE_SET_CARD: return {"shuffle_set_cards", -1};
++    case MSG_POS_CHANGE: return {"change_position", 4};
++    case MSG_SET: return {"set_card", 4};
++    case MSG_SWAP: return {"swap_cards", -1};
++    case MSG_FIELD_DISABLED: return {"disable_zone", -1};
++    case MSG_SUMMONING: return {"normal_summon", 4};
++    case MSG_SUMMONED: return {"normal_summon_success", -1};
++    case MSG_SPSUMMONING: return {"special_summon", 4};
++    case MSG_SPSUMMONED: return {"special_summon_success", -1};
++    case MSG_FLIPSUMMONING: return {"flip_summon", 4};
++    case MSG_FLIPSUMMONED: return {"flip_summon_success", -1};
++    case MSG_CHAINING: return {"activate_effect", 4};
++    case MSG_CHAINED: return {"chain_link", -1};
++    case MSG_CHAIN_SOLVING: return {"resolve_chain", -1};
++    case MSG_CHAIN_SOLVED: return {"chain_resolved", -1};
++    case MSG_CHAIN_END: return {"chain_end", -1};
++    case MSG_CHAIN_NEGATED: return {"chain_negated", -1};
++    case MSG_CHAIN_DISABLED: return {"chain_disabled", -1};
++    case MSG_RANDOM_SELECTED: return {"random_selection", -1};
++    case MSG_CARD_SELECTED: return {"card_selected", -1};
++    case MSG_BECOME_TARGET: return {"become_target", -1};
++    case MSG_DRAW: return {"draw_card", 0};
++    case MSG_DAMAGE: return {"take_damage", 0};
++    case MSG_RECOVER: return {"recover_lp", 0};
++    case MSG_EQUIP: return {"equip_card", 0};
++    case MSG_LPUPDATE: return {"update_lp", 0};
++    case MSG_UNEQUIP: return {"unequip_card", 0};
++    case MSG_CARD_TARGET: return {"target_card", 0};
++    case MSG_CANCEL_TARGET: return {"cancel_target", 0};
++    case MSG_PAY_LPCOST: return {"pay_lp_cost", 0};
++    case MSG_ADD_COUNTER: return {"add_counter", 2};
++    case MSG_REMOVE_COUNTER: return {"remove_counter", 2};
++    case MSG_ATTACK: return {"attack", 0};
++    case MSG_BATTLE: return {"battle", 0};
++    case MSG_ATTACK_DISABLED: return {"attack_negated", -1};
++    case MSG_DAMAGE_STEP_START: return {"damage_step_start", -1};
++    case MSG_DAMAGE_STEP_END: return {"damage_step_end", -1};
++    case MSG_MISSED_EFFECT: return {"missed_effect", -1};
++    case MSG_TOSS_COIN: return {"coin_toss", 0};
++    case MSG_TOSS_DICE: return {"dice_roll", 0};
++    case MSG_ROCK_PAPER_SCISSORS: return {"rock_paper_scissors", -1};
++    case MSG_HAND_RES: return {"rock_paper_scissors_result", -1};
++    case MSG_ANNOUNCE_RACE: return {"announce_race", -1};
++    case MSG_ANNOUNCE_ATTRIB: return {"announce_attribute", -1};
++    case MSG_ANNOUNCE_CARD: return {"announce_card", -1};
++    case MSG_ANNOUNCE_NUMBER: return {"announce_number", -1};
++    case MSG_TAG_SWAP: return {"tag_swap", 0};
++    default: return {nullptr,-1};
++    }
++}
++inline const char* phase(unsigned id) {
++    switch(id) {
++    case PHASE_DRAW: return "phase_dp";
++    case PHASE_STANDBY: return "phase_sp";
++    case PHASE_MAIN1: return "phase_m1";
++    case PHASE_BATTLE_START: return "phase_bp";
++    case PHASE_MAIN2: return "phase_m2";
++    case PHASE_END: return "phase_ep";
++    default: return nullptr;
++    }
++}
++inline int controller(Cue cue, const uint8_t* data, uint32_t length) {
++    return cue.controllerOffset >= 0 && data && static_cast<uint32_t>(cue.controllerOffset) < length
++        && data[cue.controllerOffset] < 2 ? data[cue.controllerOffset] : -1;
++}
++}

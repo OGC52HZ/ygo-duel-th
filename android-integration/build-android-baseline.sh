@@ -9,11 +9,22 @@ test "$(git rev-parse HEAD)" = 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
 git submodule status --recursive
 git apply --check "$here/android-isolation.patch"
 git apply "$here/android-isolation.patch"
+# The optional audio extension is isolated from core rules and network protocol.
+# The patched source is exactly the gitlink used by the Android revision.
+if [ "${DMGX_VOICE:-0}" = 1 ]; then
+ test "$(git -C deps/edopro rev-parse HEAD)" = a56b9bbb4b28ead5b69f2faf0040d35f9314982a
+ git -C deps/edopro apply --check "$here/../audio-integration/voice-events.patch"
+ git -C deps/edopro apply "$here/../audio-integration/voice-events.patch"
+fi
+artifact=DMGX-Compatibility-Preview-arm64
+if [ "${DMGX_VOICE:-0}" = 1 ]; then artifact=DMGX-Voice-Preview-arm64; fi
 # Build one ABI for modern ARM64 Android phones first. Do not bundle user's assets.
 python3 - <<'PY'
 from pathlib import Path
+import os
 p=Path("build.gradle")
 s=p.read_text().replace("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'","abiFilters 'arm64-v8a'").replace('DM + GX Multiplayer Lab - BASELINE','DM + GX DUEL - Compatibility Preview')
+if os.environ.get("DMGX_VOICE")=="1": s=s.replace("DM + GX DUEL - Compatibility Preview","DM + GX DUEL - Voice Preview")
 p.write_text(s)
 PY
 if [ ! -d deps/edopro/ocgcore ] && [ -f deps/edopro/subprojects/ocgcore/Android.mk ]; then
@@ -42,8 +53,8 @@ touch src/main/assets/{indexu.txt,filelistu.txt}
 APK="$(find build/outputs/apk/debug -name '*.apk' -print -quit)"
 test -s "$APK"
 mkdir -p "$here/artifact"
-cp "$APK" "$here/artifact/DMGX-Compatibility-Preview-arm64.apk"
-"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$here/artifact/DMGX-Compatibility-Preview-arm64.apk"
-"$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$here/artifact/DMGX-Compatibility-Preview-arm64.apk" | head -40
-unzip -l "$here/artifact/DMGX-Compatibility-Preview-arm64.apk" | grep -E 'lib/arm64-v8a/|assets/defaults/'
-sha256sum "$here/artifact/DMGX-Compatibility-Preview-arm64.apk"
+cp "$APK" "$here/artifact/$artifact.apk"
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$here/artifact/$artifact.apk"
+"$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$here/artifact/$artifact.apk" | head -40
+unzip -l "$here/artifact/$artifact.apk" | grep -E 'lib/arm64-v8a/|assets/defaults/'
+sha256sum "$here/artifact/$artifact.apk"

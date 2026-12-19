@@ -44,8 +44,23 @@ public final class FfaBridgeTest {
             int off=11+6*n;int cnt=after[off++];boolean field=false;
             for(int i=0;i<cnt;i++,off+=8)if(after[off]==0&&after[off+1]==4&&after[off+3]==1&&after[off+4]>0)field=true;
             check(field,"real normal summon appears on field");
-            for(int i=0;i<next.choices.size();i++)if(next.choices.get(i).value==7&&next.choices.get(i).label.equals("End Phase")){NativeFfa.respond(h,current,after[6],next.response(List.of(i)));break;}
-            int[] turn=NativeFfa.snapshot(h,1);check(turn[1]==1,"turn passes to next seat");
+            int end=-1;
+            for(int i=0;i<next.choices.size();i++)if(next.choices.get(i).value==7&&next.choices.get(i).label.equals("End Phase")){end=i;break;}
+            check(end>=0,"end phase choice available");
+            NativeFfa.respond(h,current,after[6],next.response(List.of(end)));
+            // The engine can ask other seats to respond during the end phase.
+            // Only decline optional chains in this deterministic all-normal-monster fixture.
+            int[] turn=NativeFfa.snapshot(h,1);
+            for(int i=0;i<2*n+4 && turn[1]!=1;i++){
+                check(turn[9]==0&&turn[7]>=0,"awaiting valid prompt: "+Arrays.toString(Arrays.copyOf(turn,11)));
+                FfaPrompt pending=FfaPrompt.parse(NativeFfa.prompt(h,turn[7]),turn[10]);
+                int skip=-1;
+                for(int k=0;k<pending.choices.size();k++)if(pending.kind==16&&pending.choices.get(k).value==-1)skip=k;
+                check(skip>=0,"unexpected end-turn prompt: "+pending.kind+" seat "+pending.seat+" phase "+turn[2]);
+                NativeFfa.respond(h,turn[7],turn[6],pending.response(List.of(skip)));
+                turn=NativeFfa.snapshot(h,1);
+            }
+            check(turn[1]==1,"turn passes to next seat: "+Arrays.toString(Arrays.copyOf(turn,11)));
             System.out.println("PASS JNI "+n+" seats: safe per-viewer card visibility, response routing, summon, placement, turn pass");
         } finally {NativeFfa.close(h);}
     }
