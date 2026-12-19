@@ -22,11 +22,13 @@ build_core() {
     local flags=()
     if [[ "$variant" == patched ]]; then flags+=(-DDMGX_PATCHED_TEST); fi
     "$cxx" -std=c++17 -O0 -I"$core" "${flags[@]}" "$root/core_regression.cpp" "$out/$variant/"*.o "$out/liblua-fixture.a" -ldl -lm -o "$out/$variant/core_regression"
-    "$out/$variant/core_regression" >"$out/$variant.trace" 2>"$out/$variant.report"
+    "$out/$variant/core_regression" >"$out/$variant.trace" 2>"$out/$variant.report" || { cat "$out/$variant.report"; return 1; }
     cat "$out/$variant.report"
 }
 build_core baseline
 git apply "$root/01-core-seat-topology.patch"
+git apply --check "$root/02-core-explicit-card-ranges.patch"
+git apply "$root/02-core-explicit-card-ranges.patch"
 "$cxx" -std=c++17 -Wall -Wextra -Werror -I"$core" "$root/seat_topology_test.cpp" -o "$out/seat_topology_test"
 "$out/seat_topology_test" | tee "$out/seat_topology.report"
 build_core patched
