@@ -1,7 +1,7 @@
-name: DMGX native core stage 3 - regression, not an APK
+name: DMGX native core stage 4 - regression, not an APK
 on:
   push:
-    branches: ['ffa-native-stage3']
+    branches: ['ffa-native-stage4']
     paths:
       - 'native-core-stage3/**'
       - '.github/workflows/native-core-stage3.yml'
@@ -26,7 +26,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DMGX-native-core-stage3-regression-reports
+          name: DMGX-native-core-stage4-regression-reports
           path: |
             test-results/*.report
             test-results/*.trace
