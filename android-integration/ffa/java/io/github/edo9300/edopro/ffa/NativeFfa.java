@@ -9,8 +9,10 @@ public final class NativeFfa {
     }
     public static native long create(Source source,int seats,long[] seed,int[][] decks,int[][] extras);
     public static native int[] snapshot(long handle,int viewer);
+    public static native int[] cues(long handle);
     public static native byte[] prompt(long handle,int viewer);
     public static native void respond(long handle,int seat,int sequence,byte[] response);
     public static native String error(long handle);
     public static native void close(long handle);
 }
+

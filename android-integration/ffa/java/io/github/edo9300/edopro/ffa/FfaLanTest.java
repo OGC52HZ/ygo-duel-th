@@ -85,6 +85,15 @@ public final class FfaLanTest {
             v=peers[1].poll();int o=11+6*n,count=v.state[o++];boolean placed=false;
             for(int k=0;k<count;k++,o+=8)if(v.state[o]==1&&v.state[o+1]==4&&v.state[o+3]==1&&v.state[o+4]>0)placed=true;
             check(placed,"actual remote normal summon on native field");
+            boolean summonCue=false,turnCue=false;int prior=0;
+            for(int j=0;j<v.cues.length;j+=3){
+                check(v.cues[j]>prior&&v.cues[j+1]>=0&&v.cues[j+1]<FfaCueCatalog.count(),"bounded public sound cue");
+                prior=v.cues[j];
+                if(v.cues[j+1]==8&&v.cues[j+2]==1)summonCue=true;
+                if(v.cues[j+1]==1&&v.cues[j+2]==1)turnCue=true;
+            }
+            check(summonCue&&turnCue,"remote receives real native summon and turn audio cues");
+            check(FfaCueCatalog.name(1,1,1).equals("nextturn")&&FfaCueCatalog.name(1,1,0).equals("opponent_turn"),"relative seat audio");
             peers[1].close();for(int k=0;k<100&&server.connected(1);k++)Thread.sleep(20);
             check(!server.connected(1),"seat released on disconnect");
             peers[1]=new FfaLan.Client("127.0.0.1",server.port(),FfaLan.Invite.parse(invite));

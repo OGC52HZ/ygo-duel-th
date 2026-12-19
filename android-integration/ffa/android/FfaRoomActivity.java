@@ -47,6 +47,8 @@ public final class FfaRoomActivity extends Activity {
     private final Spinner[] deckChoices=new Spinner[4];
     private File[] deckFiles;
     private final Handler ui=new Handler(Looper.getMainLooper());
+    private FfaAudio audio;
+    private boolean suppressHistory;
     private FfaLan.Gate gate;
     private FfaLan.Server server;
     private FfaLan.Client peer;
@@ -59,6 +61,7 @@ public final class FfaRoomActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        audio=new FfaAudio(new File(getFilesDir(),"multiplayer_lab"));
         showSetup();
     }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
@@ -120,7 +123,7 @@ public final class FfaRoomActivity extends Activity {
     }
     private void startRoom(boolean host,int port){
         final int n=seats;File[] chosen=new File[n];for(int i=0;i<n;i++)chosen[i]=deckFiles[deckChoices[i].getSelectedItemPosition()];
-        onlineMode=host?1:0;
+        onlineMode=host?1:0;audio.reset();suppressHistory=false;
         runWork(()->{
             if(handle!=0){NativeFfa.close(handle);handle=0;}
             thumbnails.evictAll();
@@ -189,6 +192,7 @@ public final class FfaRoomActivity extends Activity {
         root.addView(button("กลับ",this::showSetup));
     }
     private void connectPeer(){
+        audio.reset();suppressHistory=true;
         runWork(()->{
             if(peer!=null)peer.close();
             if(source==null)source=new AndroidCardSource(new File(getFilesDir(),"multiplayer_lab"));
@@ -200,6 +204,7 @@ public final class FfaRoomActivity extends Activity {
     private void showNetworkView(FfaLan.View v){
         if(onlineMode==0||destroyed)return;
         pendingState=v.state;activeViewer=v.seat;picked.clear();
+        audio.consume(v.cues,v.seat,suppressHistory);suppressHistory=false;
         if(v.state[9]!=0){failure(new IllegalStateException("Core หยุดทำงาน"));return;}
         if(v.state[3]>=-1&&v.state[7]<0){
             screen("จบการดวล");root.addView(text(v.state[3]==-1?"ผลเสมอ":"ผู้เล่น "+(v.state[3]+1)+" ชนะ!",24,GOLD));
@@ -220,7 +225,8 @@ public final class FfaRoomActivity extends Activity {
                 runOnUiThread(()->{
                     if(destroyed||epoch!=networkEpoch)return;
                     netBusy=false;
-                    if(!Arrays.equals(pendingState,v.state))showNetworkView(v);else schedulePoll();
+                    if(!Arrays.equals(pendingState,v.state))showNetworkView(v);
+                    else{audio.consume(v.cues,v.seat,false);schedulePoll();}
                 });
             }catch(Exception e){runOnUiThread(()->{
                 if(destroyed||epoch!=networkEpoch)return;netBusy=false;networkDisconnected(e);
@@ -237,6 +243,7 @@ public final class FfaRoomActivity extends Activity {
     }
     private void pass(int[] s){
         pendingState=s;prompt=null;picked.clear();activeViewer=-1;
+        if(handle!=0)try{audio.consume(NativeFfa.cues(handle),Math.max(0,s[7]),false);}catch(RuntimeException ignored){}
         if(s[3]>=-1 && s[7]<0){screen("จบการดวล");root.addView(text(s[3]==-1?"ผลเสมอ":"ผู้เล่น "+(s[3]+1)+" ชนะ!",24,GOLD));root.addView(button("กลับ",()->{closeRoom();showSetup();}));return;}
         if(s[9]!=0||s[7]<0){failure(new IllegalStateException("Core ไม่พร้อมรับคำตอบ"));return;}
         final int viewer=s[7];
@@ -391,7 +398,7 @@ public final class FfaRoomActivity extends Activity {
         }else runWork(()->{NativeFfa.respond(handle,seat,seq,response);return NativeFfa.snapshot(handle,0);},v->pass((int[])v));
     }
     private void closeRoom(){
-        ui.removeCallbacks(pollTask);networkEpoch++;onlineMode=0;netBusy=false;
+        ui.removeCallbacks(pollTask);networkEpoch++;onlineMode=0;netBusy=false;audio.reset();
         worker.submit(()->{
             if(peer!=null){peer.close();peer=null;}
             if(server!=null){server.close();server=null;}

@@ -26,7 +26,7 @@ if [ "${DMGX_FFA:-0}" = 1 ]; then
  git apply --check "$here/ffa/android/ffa-ui.patch"
  git apply "$here/ffa/android/ffa-ui.patch"
  mkdir -p src/main/java/io.github.edo9300.edopro/ffa
- cp "$here/ffa/java/io/github/edo9300/edopro/ffa/"{NativeFfa,FfaPrompt,FfaLan}.java "$here/ffa/android/"*.java src/main/java/io.github.edo9300.edopro/ffa/
+ cp "$here/ffa/java/io/github/edo9300/edopro/ffa/"{NativeFfa,FfaPrompt,FfaLan,FfaCueCatalog}.java "$here/ffa/android/"*.java src/main/java/io.github.edo9300.edopro/ffa/
 fi
 artifact=DMGX-Compatibility-Preview-arm64
 if [ "${DMGX_VOICE:-0}" = 1 ]; then artifact=DMGX-Voice-Preview-arm64; fi

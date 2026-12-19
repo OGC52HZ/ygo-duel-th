@@ -29,7 +29,7 @@ struct Room {
     JNIEnv* env=nullptr; jobject source=nullptr;
     jmethodID readCard=nullptr,readScript=nullptr;
     OCG_Duel duel=nullptr; unsigned seats=0; int turn=-1,phase=0,winner=-2,alive=0,placeSeat=-1,status=OCG_DUEL_STATUS_CONTINUE;
-    std::vector<uint8_t> prompt,events; unsigned promptSeq=0; bool fatal=false;
+    std::vector<uint8_t> prompt; std::vector<jint> cues; unsigned cueSeq=0,promptSeq=0; bool fatal=false;
     std::string error;
     void fail(const std::string& s) { fatal=true; if(error.empty()) error=s; }
     ~Room(){ if(duel) OCG_DestroyDuel(duel); if(source&&env) env->DeleteGlobalRef(source); }
@@ -66,6 +66,53 @@ bool isPrompt(uint8_t x){
     case MSG_SORT_CARD:case MSG_SELECT_UNSELECT_CARD:case MSG_ROCK_PAPER_SCISSORS:case MSG_ANNOUNCE_RACE:
     case MSG_ANNOUNCE_ATTRIB:case MSG_ANNOUNCE_CARD:case MSG_ANNOUNCE_NUMBER:return true;default:return false;}
 }
+// Public cue IDs are paired with FfaCueCatalog.java. No card code, hidden location,
+// private prompt or raw message ever enters this bounded cross-network event queue.
+void cue(Room& s,int key,int actor=-1){
+    if(actor>=static_cast<int>(s.seats)||actor<0)actor=-1;
+    if(s.cues.size()>=384)s.cues.erase(s.cues.begin(),s.cues.begin()+3);
+    s.cues.insert(s.cues.end(),{static_cast<jint>(++s.cueSeq),key,actor});
+}
+void publicCue(Room& s,const uint8_t* p,size_t n){
+    if(!n)return;
+    auto actor=[&](size_t offset){return n>offset?static_cast<int>(p[offset]):-1;};
+    switch(p[0]){
+    case MSG_START:cue(s,0);break;
+    case MSG_NEW_TURN:cue(s,1,actor(1));break;
+    case MSG_NEW_PHASE:if(n>=3){switch(p[1]|(p[2]<<8)){
+        case 1:cue(s,2,s.turn);break;case 2:cue(s,3,s.turn);break;case 4:cue(s,4,s.turn);break;
+        case 8:cue(s,5,s.turn);break;case 256:cue(s,6,s.turn);break;case 512:cue(s,7,s.turn);break;
+        default:break;}}break;
+    case MSG_SUMMONING:cue(s,8,actor(5));break;
+    case MSG_SPSUMMONING:cue(s,9,actor(5));break;
+    case MSG_FLIPSUMMONING:cue(s,10,actor(5));break;
+    case MSG_CHAINING:cue(s,11,actor(5));break;
+    case MSG_CHAINED:cue(s,12);break;
+    case MSG_CHAIN_SOLVING:cue(s,13);break;
+    case MSG_CHAIN_END:cue(s,14);break;
+    case MSG_CHAIN_NEGATED:cue(s,15);break;
+    case MSG_DRAW:cue(s,16,actor(1));break;
+    case MSG_DAMAGE:cue(s,17,actor(1));break;
+    case MSG_RECOVER:cue(s,18,actor(1));break;
+    case MSG_PAY_LPCOST:cue(s,19,actor(1));break;
+    case MSG_ATTACK:cue(s,20,actor(1));break;
+    case MSG_ATTACK_DISABLED:cue(s,21);break;
+    case MSG_SET:cue(s,22,actor(5));break;
+    case MSG_POS_CHANGE:cue(s,23,actor(5));break;
+    case MSG_SHUFFLE_DECK:cue(s,24,actor(1));break;
+    case MSG_SHUFFLE_HAND:cue(s,25,actor(1));break;
+    case MSG_SHUFFLE_EXTRA:cue(s,26,actor(1));break;
+    case MSG_TOSS_COIN:cue(s,27,actor(1));break;
+    case MSG_TOSS_DICE:cue(s,28,actor(1));break;
+    case MSG_EQUIP:cue(s,29,actor(1));break;
+    case MSG_ADD_COUNTER:cue(s,30,actor(3));break;
+    case MSG_REMOVE_COUNTER:cue(s,31,actor(3));break;
+    case MSG_DAMAGE_STEP_START:cue(s,32);break;
+    case MSG_DAMAGE_STEP_END:cue(s,33);break;
+    case MSG_WIN:cue(s,34,actor(1));break;
+    default:break;
+    }
+}
 void advance(Room& s) {
     for(int step=0;step<20000&&!s.fatal;++step){
         s.status=OCG_DuelProcess(s.duel);
@@ -73,6 +120,7 @@ void advance(Room& s) {
         Reader r{data,n};bool retry=false,gotPrompt=false;
         while(r.n){auto size=r.get<uint32_t>();if(!size||size>r.n)throw std::runtime_error("bad core message framing");const auto* p=r.p;
             auto id=p[0];
+            publicCue(s,p,size);
             if(id==MSG_NEW_TURN&&size>=2){s.turn=p[1];}
             if(id==MSG_NEW_PHASE&&size>=3){s.phase=p[1]|(p[2]<<8);}
             if(id==MSG_WIN&&size>=2){s.winner=p[1]==255?-1:p[1];}
@@ -146,6 +194,9 @@ JNIEXPORT jintArray JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_snapshot
             for(unsigned j=0;j<lim;++j){appendCard(out,queryCard(s,p,loc,j),p,viewer,loc,j);++count;}
         }}out[mark]=count;return ints(e,out);
     }catch(const std::exception& x){raise(e,x.what());return nullptr;}
+}
+JNIEXPORT jintArray JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_cues(JNIEnv* e,jclass,jlong id){
+    std::lock_guard<std::mutex> lock(mu);try{return ints(e,get(e,id).cues);}catch(const std::exception& x){raise(e,x.what());return nullptr;}
 }
 JNIEXPORT jbyteArray JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_prompt(JNIEnv* e,jclass,jlong id,jint viewer){
     std::lock_guard<std::mutex> lock(mu);try{auto& s=get(e,id);return bytes(e,!s.prompt.empty()&&s.prompt[1]==viewer?s.prompt:std::vector<uint8_t>{});}catch(const std::exception& x){raise(e,x.what());return nullptr;}

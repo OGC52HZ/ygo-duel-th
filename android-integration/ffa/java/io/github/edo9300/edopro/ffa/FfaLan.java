@@ -17,7 +17,7 @@ import javax.net.ssl.*;
  */
 public final class FfaLan {
     private FfaLan(){}
-    private static final int MAGIC=0x444d4758, VERSION=1, POLL=1, SUBMIT=2;
+    private static final int MAGIC=0x444d4758, VERSION=2, POLL=1, SUBMIT=2;
     private static final int MAX_STATE=65536, MAX_PROMPT=65536, MAX_PICK=512;
     private static final SecureRandom RNG=new SecureRandom();
     private static byte[] random(){byte[] b=new byte[32];RNG.nextBytes(b);return b;}
@@ -52,8 +52,8 @@ public final class FfaLan {
         }
     }
     public static final class View{
-        public final int seat;public final int[] state;public final byte[] prompt;
-        View(int p,int[] s,byte[] q){seat=p;state=s;prompt=q;}
+        public final int seat;public final int[] state,cues;public final byte[] prompt;
+        View(int p,int[] s,byte[] q,int[] c){seat=p;state=s;prompt=q;cues=c;}
     }
     /** Atomic core operations. Host seat 0 uses the same checks as a remote seat. */
     public static final class Gate{
@@ -61,7 +61,7 @@ public final class FfaLan {
         public Gate(long h,int n){if(n<3||n>4||h==0)throw new IllegalArgumentException();handle=h;seats=n;}
         public synchronized View poll(int seat){
             valid(seat);
-            return new View(seat,NativeFfa.snapshot(handle,seat),NativeFfa.prompt(handle,seat));
+            return new View(seat,NativeFfa.snapshot(handle,seat),NativeFfa.prompt(handle,seat),NativeFfa.cues(handle));
         }
         public synchronized View submit(int seat,int sequence,List<Integer> picks){
             valid(seat);
@@ -78,7 +78,9 @@ public final class FfaLan {
     private static void writeView(DataOutputStream out,View v)throws IOException{
         if(v.state.length>MAX_STATE||v.prompt.length>MAX_PROMPT)throw new IOException("View exceeds protocol bounds");
         out.writeByte(0);out.writeInt(v.seat);out.writeInt(v.state.length);
-        for(int x:v.state)out.writeInt(x);out.writeInt(v.prompt.length);out.write(v.prompt);out.flush();
+        for(int x:v.state)out.writeInt(x);out.writeInt(v.prompt.length);out.write(v.prompt);
+        if(v.cues.length>384||v.cues.length%3!=0)throw new IOException("Bad cue length");
+        out.writeInt(v.cues.length);for(int x:v.cues)out.writeInt(x);out.flush();
     }
     private static View readView(DataInputStream in,int expected)throws IOException{
         int status=in.readUnsignedByte();if(status==1)throw new IOException(in.readUTF());
@@ -92,7 +94,14 @@ public final class FfaLan {
         int q=in.readInt();if(q<0||q>MAX_PROMPT||(s[7]!=expected&&q!=0))throw new IOException("Bad prompt length");
         if(q==1)throw new IOException("Bad prompt");
         byte[] b=exact(in,q);if(q>0&&(b[1]&255)!=expected)throw new IOException("Bad prompt seat");
-        return new View(expected,s,b);
+        int cn=in.readInt();if(cn<0||cn>384||cn%3!=0)throw new IOException("Bad cue length");
+        int[] cues=new int[cn];int previous=0;
+        for(int i=0;i<cn;i+=3){
+            int serial=in.readInt(),key=in.readInt(),actor=in.readInt();
+            if(serial<=previous||key<0||key>=35||actor<-1||actor>=s[0])throw new IOException("Invalid public cue");
+            cues[i]=serial;cues[i+1]=key;cues[i+2]=actor;previous=serial;
+        }
+        return new View(expected,s,b,cues);
     }
     public static final class Server implements Closeable{
         private final SSLServerSocket listener;private final Gate gate;
