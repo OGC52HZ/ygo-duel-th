@@ -127,7 +127,7 @@ JNIEXPORT jlong JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_create(JNIEn
             auto a=(jintArray)e->GetObjectArrayElement(extra?extras:decks,i);if(!a)throw std::runtime_error("missing deck");auto z=e->GetArrayLength(a);
             if(extra?(z>15):(z<40||z>60)){e->DeleteLocalRef(a);throw std::runtime_error("illegal deck size");}
             std::vector<jint> cards(z);e->GetIntArrayRegion(a,0,z,cards.data());e->DeleteLocalRef(a);
-            for(auto id:cards){if(id<=0)throw std::runtime_error("invalid card id");OCG_NewCardInfo c{static_cast<uint8_t>(i),0,static_cast<uint32_t>(id),static_cast<uint8_t>(i),extra?LOCATION_EXTRA:LOCATION_DECK,0,POS_FACEDOWN_DEFENSE};OCG_DuelNewCard(s->duel,&c);if(s->fatal)throw std::runtime_error(s->error);}
+            for(auto id:cards){if(id<=0)throw std::runtime_error("invalid card id");OCG_NewCardInfo c{static_cast<uint8_t>(i),0,static_cast<uint32_t>(id),static_cast<uint8_t>(i),static_cast<uint32_t>(extra?LOCATION_EXTRA:LOCATION_DECK),0,POS_FACEDOWN_DEFENSE};OCG_DuelNewCard(s->duel,&c);if(s->fatal)throw std::runtime_error(s->error);}
         }
         if(s->fatal)throw std::runtime_error(s->error);OCG_StartDuel(s->duel);advance(*s);if(s->fatal)throw std::runtime_error(s->error);
         auto id=nextRoom++;rooms.emplace(id,std::move(s));return id;
