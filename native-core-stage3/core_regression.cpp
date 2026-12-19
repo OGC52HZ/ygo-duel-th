@@ -58,6 +58,10 @@ static void run(uint64_t flags,bool tag) {
         }
     }
     require(OCG_DuelQueryCount(duel,0,LOCATION_DECK)==40 && OCG_DuelQueryCount(duel,1,LOCATION_DECK)==40,"40 cards each");
+    lua_check(duel,"assert(Duel.GetFieldGroupCount(0,1,1)==80 and Duel.GetFieldGroup(0,1,0):GetCount()==40); local g=Duel.GetMatchingGroup(function(c,limit) return c:GetCode()<limit end,0,1,1,nil,100000101); assert(g:GetCount()==40)");
+#ifdef DMGX_PATCHED_TEST
+    lua_check(duel,"assert(Duel.DMGXGetOpponents(4294967296)==nil); assert(Duel.DMGXGetFieldGroupCount(1,1)==40 and Duel.DMGXGetFieldGroupCount(2,1)==40 and Duel.DMGXGetFieldGroupCount(3,1)==80 and Duel.DMGXGetFieldGroupCount(0,1)==0); assert(Duel.DMGXGetFieldGroupCount(4,1)==nil and Duel.DMGXGetFieldGroupCount(-1,1)==nil and Duel.DMGXGetFieldGroupCount(4294967296,1)==nil); local a=Duel.DMGXGetFieldGroup(3,1); assert(a:GetCount()==80); local b=Duel.DMGXGetMatchingGroup(function(c,limit) return c:GetCode()<limit end,3,1,nil,100000101); assert(b:GetCount()==40); local c=Duel.DMGXGetMatchingGroup(function(c) return true end,3,1,a:GetFirst()); assert(c:GetCount()==79)");
+#endif
     uint32_t qlen=0; auto* initial=OCG_DuelQueryField(duel,&qlen); trace(initial,qlen);
     OCG_StartDuel(duel);
     std::vector<uint8_t> turns;
@@ -66,13 +70,17 @@ static void run(uint64_t flags,bool tag) {
         int status=OCG_DuelProcess(duel); uint32_t len=0;
         const auto* msg=static_cast<const uint8_t*>(OCG_DuelGetMessage(duel,&len));
         trace(msg,len);
-        uint8_t waiting=0; 
+        uint8_t waiting=0; uint32_t select_min=0, select_count=0; 
         for(uint32_t off=0;off<len;) {
             require(len-off>=4,"message framing"); uint32_t sz=0; std::memcpy(&sz,msg+off,4); off+=4;
             require(sz>0 && sz<=len-off,"message size");
             uint8_t id=msg[off];
             if(id==MSG_NEW_TURN) { require(sz>=2,"turn size"); turns.push_back(msg[off+1]); }
             if(id==MSG_SELECT_IDLECMD || id==MSG_SELECT_CHAIN) waiting=id;
+            if(id==MSG_SELECT_CARD) {
+                require(sz>=15,"select card framing"); waiting=id;
+                std::memcpy(&select_min,msg+off+3,4); std::memcpy(&select_count,msg+off+11,4);
+            }
             require(id!=MSG_RETRY,"unexpected retry");
             off+=sz;
         }
@@ -81,6 +89,13 @@ static void run(uint64_t flags,bool tag) {
             int32_t response;
             if(waiting==MSG_SELECT_IDLECMD) { ++idle; if(idle==4) break; response=7; } 
             else if(waiting==MSG_SELECT_CHAIN) response=-1;
+            else if(waiting==MSG_SELECT_CARD) {
+                require(select_min<=select_count && select_count<=40,"fixture selection range");
+                std::vector<uint32_t> sel{0,select_min};
+                for(uint32_t i=0;i<select_min;++i) sel.push_back(i);
+                OCG_DuelSetResponse(duel,sel.data(),static_cast<uint32_t>(sel.size()*sizeof(uint32_t)));
+                continue;
+            }
             else { std::cerr<<"Unknown prompt "<<int(waiting)<<"\n"; require(false,"unexpected response prompt"); response=0; }
             OCG_DuelSetResponse(duel,&response,sizeof(response));
         }
