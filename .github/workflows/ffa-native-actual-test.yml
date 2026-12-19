@@ -2,7 +2,7 @@ name: Actual native FFA engine candidate
 on:
   push:
     branches: [ffa-domain-compat]
-    paths: ['.github/workflows/ffa-native-actual-test.yml']
+    paths: ['.github/workflows/ffa-native-actual-test.yml', 'native-ffa-candidate/ffa_core_test.cpp']
   workflow_dispatch:
 permissions:
   contents: read
