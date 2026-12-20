@@ -130,6 +130,8 @@ void advance(Room& s) {
             if(isPrompt(id)){if(size<2||p[1]>=s.seats)throw std::runtime_error("invalid core response seat");s.prompt.assign(p,p+size);gotPrompt=true;}
             r.skip(size);
         }
+        // MSG_WIN is authoritative even when the FFA core returns CONTINUE.
+        if(s.winner>=-1){s.status=OCG_DUEL_STATUS_END;s.prompt.clear();return;}
         if(s.status==OCG_DUEL_STATUS_END){s.prompt.clear();return;}
         if(s.status==OCG_DUEL_STATUS_AWAITING){if(!gotPrompt&&!retry){s.fail("engine waiting on an unsupported message");return;}if(s.prompt.empty()){s.fail("engine retry without prompt");return;}++s.promptSeq;return;}
         if(gotPrompt){s.fail("unexpected core prompt before waiting");return;}
@@ -223,3 +225,4 @@ JNIEXPORT void JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_close(JNIEnv*
     std::lock_guard<std::mutex> lock(mu);auto it=rooms.find(id);if(it!=rooms.end()){it->second->env=e;rooms.erase(it);}
 }
 }
+

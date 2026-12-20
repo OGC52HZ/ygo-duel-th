@@ -23,6 +23,7 @@ else
   javac -encoding UTF-8 -d "$out/classes" $(find "$root/java" -name '*.java')
   java -Djava.library.path="$out" -cp "$out/classes" io.github.edo9300.edopro.ffa.FfaBridgeTest
   java -Djava.library.path="$out" -cp "$out/classes" io.github.edo9300.edopro.ffa.FfaPromptTest
+  java -Djava.library.path="$out" -cp "$out/classes" io.github.edo9300.edopro.ffa.FfaWinTest
   keytool -genkeypair -alias dmgx -keyalg RSA -keysize 2048 -validity 2 -dname "CN=DMGX CI Room" -storetype PKCS12 -keystore "$out/ci-room.p12" -storepass dmgx-ci-only -keypass dmgx-ci-only -noprompt
   java -Djava.library.path="$out" -cp "$out/classes" io.github.edo9300.edopro.ffa.FfaLanTest "$out/ci-room.p12"
 fi
