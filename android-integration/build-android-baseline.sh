@@ -74,6 +74,14 @@ cp libs/arm64-v8a/libocgcore.so src/main/assets/defaults/libocgcorev8.so
 # Build indexes expected by asset-copy code; no shared or original data directory.
 (cd src/main/assets/defaults; find . -mindepth 1 -type d -printf '%P\n' > ../index.txt; find . -mindepth 1 -printf '%P\n' > ../filelist.txt)
 touch src/main/assets/{indexu.txt,filelistu.txt}
+# Maven Central may throttle shared CI egress (HTTP 429). Use its public Google-hosted mirror for the same artifacts.
+python3 - <<'PYMAVEN'
+from pathlib import Path
+p=Path("build.gradle")
+s=p.read_text()
+assert "mavenCentral()" in s
+p.write_text(s.replace("mavenCentral()", "maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }\n        mavenCentral()"))
+PYMAVEN
 ./gradlew --no-daemon assembleDebug
 APK="$(find build/outputs/apk/debug -name '*.apk' -print -quit)"
 test -s "$APK"
