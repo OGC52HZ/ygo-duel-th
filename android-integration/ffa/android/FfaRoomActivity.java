@@ -34,6 +34,9 @@ public final class FfaRoomActivity extends Activity {
     private final LruCache<Integer,Bitmap> thumbnails=new LruCache<Integer,Bitmap>(8*1024*1024){
         @Override protected int sizeOf(Integer key,Bitmap b){return b.getAllocationByteCount();}
     };
+    private final LruCache<Integer,Bitmap> monsters=new LruCache<Integer,Bitmap>(8*1024*1024){
+        @Override protected int sizeOf(Integer key,Bitmap b){return b.getAllocationByteCount();}
+    };
     private final int[] colors={0xff24c7ad,0xff559bff,0xffefac46,0xffbd79eb};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile long handle;
@@ -61,8 +64,23 @@ public final class FfaRoomActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        fullscreen();
         audio=new FfaAudio(new File(getFilesDir(),"multiplayer_lab"));
         showSetup();
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)fullscreen();
+    }
+    private void fullscreen(){
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            android.view.WindowInsetsController c=getWindow().getInsetsController();
+            if(c!=null){
+                c.hide(android.view.WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        }else getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
     private LinearLayout linear(int orientation){LinearLayout l=new LinearLayout(this);l.setOrientation(orientation);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -302,16 +320,64 @@ public final class FfaRoomActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(panel);
         new AlertDialog.Builder(this).setTitle(source.name(id)).setView(scroll).setPositiveButton("ปิด",null).show();
     }
-    private View cardTile(String label,int id,int color,boolean occupied){
+    private Bitmap monsterImage(int id,Bitmap card){
+        Bitmap cached=monsters.get(id);if(cached!=null)return cached;
+        File f=source.monsterSprite(id);
+        Bitmap out=null;
+        if(f!=null){
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+            BitmapFactory.decodeFile(f.getPath(),o);
+            if(o.outWidth>0&&o.outHeight>0&&o.outWidth<=2048&&o.outHeight<=2048){
+                o.inSampleSize=1;
+                while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>320)o.inSampleSize*=2;
+                o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.ARGB_8888;
+                out=BitmapFactory.decodeFile(f.getPath(),o);
+            }
+        }
+        if(out==null&&card!=null){
+            int w=card.getWidth(),h=card.getHeight();
+            int x=w*9/100,y=h*18/100,r=w*91/100,b=h*(source.isPendulum(id)?49:67)/100;
+            if(r>x&&b>y)out=Bitmap.createBitmap(card,x,y,r-x,b-y);
+        }
+        if(out!=null)monsters.put(id,out);
+        return out;
+    }
+    private View monsterBillboard(Bitmap card,Bitmap monster){
+        return new View(this){
+            private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG|android.graphics.Paint.FILTER_BITMAP_FLAG);
+            private void drawFit(android.graphics.Canvas canvas,Bitmap b,float l,float t,float r,float bottom){
+                if(b==null||r<=l||bottom<=t)return;
+                float scale=Math.min((r-l)/b.getWidth(),(bottom-t)/b.getHeight());
+                float w=b.getWidth()*scale,h=b.getHeight()*scale;
+                float x=(l+r-w)/2f,y=bottom-h;
+                canvas.drawBitmap(b,null,new android.graphics.RectF(x,y,x+w,y+h),paint);
+            }
+            @Override protected void onDraw(android.graphics.Canvas canvas){
+                super.onDraw(canvas);
+                float w=getWidth(),h=getHeight();
+                // Original card stays visible below a separate 2D image.
+                drawFit(canvas,card,w*.18f,h*.49f,w*.82f,h*.99f);
+                paint.setColor(0x66000000);
+                canvas.drawOval(new android.graphics.RectF(w*.2f,h*.61f,w*.8f,h*.73f),paint);
+                paint.setColor(Color.WHITE);
+                drawFit(canvas,monster,w*.03f,0,w*.97f,h*.68f);
+            }
+        };
+    }
+    private View cardTile(String label,int id,int color,boolean occupied){return cardTile(label,id,color,occupied,false);}
+    private View cardTile(String label,int id,int color,boolean occupied,boolean faceUpMonster){
         LinearLayout tile=linear(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);
         tile.setBackground(bg(occupied?0xff2b4354:DARK,color));
         Bitmap img=thumbnail(id,128);
-        if(img!=null){
+        Bitmap sprite=faceUpMonster&&source.showMonsterSprites()&&source.isMonster(id)?monsterImage(id,img):null;
+        if(sprite!=null){
+            tile.addView(monsterBillboard(img,sprite),new LinearLayout.LayoutParams(-1,0,1));
+        }else if(img!=null){
             ImageView picture=new ImageView(this);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
             picture.setImageBitmap(img);tile.addView(picture,new LinearLayout.LayoutParams(-1,0,1));
         }
-        TextView info=text(label,10,INK);info.setGravity(Gravity.CENTER);info.setMaxLines(img==null?3:1);
-        tile.addView(info,new LinearLayout.LayoutParams(-1,img==null?-1:-2));
+        TextView info=text(label,10,INK);info.setGravity(Gravity.CENTER);info.setMaxLines(img==null&&sprite==null?3:faceUpMonster?2:1);
+        tile.addView(info,new LinearLayout.LayoutParams(-1,img==null&&sprite==null?-1:-2));
         if(id>0){tile.setContentDescription(source.name(id));tile.setOnClickListener(v->inspectCard(id));}
         return tile;
     }
@@ -327,7 +393,12 @@ public final class FfaRoomActivity extends Activity {
         int countOffset=11+6*s[0];int count=s[countOffset];
         Map<Integer,int[]> slots=new HashMap<>();
         for(int k=0;k<count;k++){int o=countOffset+1+8*k;int[] a=Arrays.copyOfRange(s,o,o+8);slots.put((a[0]<<16)|(a[1]<<8)|a[2],a);}
-        for(int seat=0;seat<s[0];seat++){
+        // Each opponent has a separate field. Pair them in landscape and
+        // put the local player's field last, without changing game state.
+        LinearLayout pair=null;
+        for(int o=1;o<=s[0];o++){
+            int seat=(viewer+o)%s[0];
+            if((o-1)%2==0){pair=linear(LinearLayout.HORIZONTAL);board.addView(pair,new LinearLayout.LayoutParams(-1,-2));}
             LinearLayout area=linear(LinearLayout.VERTICAL);area.setBackground(bg(0xff102233,colors[seat]));
             TextView label=text("สนามผู้เล่น "+(seat+1)+(seat==viewer?" (คุณ)":""),12,colors[seat]);area.addView(label);
             for(int zone:new int[]{4,8}){
@@ -336,10 +407,12 @@ public final class FfaRoomActivity extends Activity {
                     int[] c=slots.get((seat<<16)|(zone<<8)|k);String name=c==null||c[3]==0?(zone==4?(k<5?"M"+(k+1):"EX"+(k-4)):(k<5?"S"+(k+1):"F/P")):source.name(c[4]);
                     if(c!=null&&c[3]!=0&&zone==4&&c[4]!=0)name+="\n"+c[6]+"/"+c[7];
                     int visibleId=c!=null&&c[3]!=0?c[4]:0;
-                    View card=cardTile(name,visibleId,colors[seat],c!=null&&c[3]!=0);
-                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(70),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(card,lp);
+                    boolean upright=c!=null&&visibleId>0&&zone==4&&(c[3]&5)!=0;
+                    View card=cardTile(name,visibleId,colors[seat],c!=null&&c[3]!=0,upright);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(zone==4?76:48),1);lp.setMargins(dp(1),dp(1),dp(1),dp(1));row.addView(card,lp);
                 }area.addView(row);
-            }board.addView(area,new LinearLayout.LayoutParams(-1,-2));
+            }
+            LinearLayout.LayoutParams field=new LinearLayout.LayoutParams(0,-2,1);field.setMargins(dp(2),dp(2),dp(2),dp(2));pair.addView(area,field);
         }
         board.addView(text("การ์ดในมือของคุณ",14,TEAL));
         HorizontalScrollView handScroll=new HorizontalScrollView(this);
@@ -408,3 +481,4 @@ public final class FfaRoomActivity extends Activity {
     }
     @Override protected void onDestroy(){destroyed=true;try{closeRoom();}finally{worker.shutdown();}super.onDestroy();}
 }
+

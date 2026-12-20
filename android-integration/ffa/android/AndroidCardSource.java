@@ -95,6 +95,18 @@ public final class AndroidCardSource implements NativeFfa.Source {
         return desc==null||desc.trim().isEmpty()?"ไม่มีข้อความในข้อมูลที่นำเข้า":desc;
     }
     public File picture(int id){return id>0?pictures.get(id):null;}
+    public boolean isMonster(int id){long[] d=cards.get(id);return d!=null&&(d[2]&1)!=0;}
+    public boolean isPendulum(int id){long[] d=cards.get(id);return d!=null&&(d[2]&0x1000000L)!=0;}
+    public File monsterSprite(int id){
+        if(id<=0 || !isMonster(id))return null;
+        File f=new File(root,"pics/sprites/"+id+".png");
+        try{
+            if(f.isFile()&&f.length()<=16L*1024*1024&&f.getCanonicalPath().startsWith(root.getPath()+File.separator))return f;
+        }catch(IOException ignored){}
+        return null;
+    }
+    public boolean showMonsterSprites(){return !new File(root,"config/monster2d.off").isFile();}
+
     public static final class Deck {
         public final int[] main,extra;
         Deck(int[] m,int[] e){main=m;extra=e;}
@@ -133,3 +145,4 @@ public final class AndroidCardSource implements NativeFfa.Source {
         return new Deck(m,e);
     }
 }
+

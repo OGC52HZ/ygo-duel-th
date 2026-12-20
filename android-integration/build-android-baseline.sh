@@ -32,6 +32,7 @@ fi
 if [ "${DMGX_FFA:-0}" = 1 ]; then
  python3 "$here/startup-recovery.py" .
  python3 "$here/auto-install.py" .
+ python3 "$here/monster2d.py" .
 fi
 artifact=DMGX-Compatibility-Preview-arm64
 if [ "${DMGX_VOICE:-0}" = 1 ]; then artifact=DMGX-Voice-Preview-arm64; fi
@@ -43,7 +44,7 @@ import os
 p=Path("build.gradle")
 s=p.read_text().replace("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'","abiFilters 'arm64-v8a'").replace('DM + GX Multiplayer Lab - BASELINE','DM + GX DUEL - Compatibility Preview')
 if os.environ.get("DMGX_VOICE")=="1": s=s.replace("DM + GX DUEL - Compatibility Preview","DM + GX DUEL - Voice Preview")
-if os.environ.get("DMGX_FFA")=="1": s=s.replace("DM + GX DUEL - Voice Preview","DM + GX DUEL - FFA 2D Direct Lab").replace("minSdkVersion 16","minSdkVersion 26")
+if os.environ.get("DMGX_FFA")=="1": s=s.replace("DM + GX DUEL - Voice Preview","DM + GX DUEL").replace("minSdkVersion 16","minSdkVersion 26")
 p.write_text(s)
 PY
 if [ ! -d deps/edopro/ocgcore ] && [ -f deps/edopro/subprojects/ocgcore/Android.mk ]; then
