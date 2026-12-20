@@ -6,7 +6,14 @@ public final class FfaBridgeTest {
     private static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
     private static final NativeFfa.Source SOURCE=new NativeFfa.Source(){
         public long[] readCard(int id){return new long[]{0,0,17,1000,1000,4,1,1};}
-        public byte[] readScript(String n){return n.startsWith("c")&&n.endsWith(".lua")?"self_table.initial_effect=function(c) end".getBytes(StandardCharsets.UTF_8):null;}
+        public byte[] readScript(String n){
+            String body;
+            if(n.equals("constant.lua")) body="DMGX_FIXTURE_CONSTANT=1";
+            else if(n.equals("utility.lua")) body="assert(DMGX_FIXTURE_CONSTANT==1); aux={}; function GetID() return self_table,self_code end";
+            else if(n.matches("c[0-9]+[.]lua")) body="local s,id=GetID(); assert(s and id); function s.initial_effect(c) end";
+            else return null;
+            return body.getBytes(StandardCharsets.UTF_8);
+        }
     };
     private static void run(int n){
         int[][] main=new int[n][40],extra=new int[n][0];

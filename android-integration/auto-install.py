@@ -103,9 +103,101 @@ replace('''                    if(voiceOnly||localeOnly) showLabStart();
                     // gameplay immediately. The user can test FFA or legacy.
                     showLabStart();''')
 replace('DMGX startup recovery v22','DMGX self-contained setup v23')
+
+# Boot straight into the preserved ordinary client. Keep the separate FFA and
+# data manager accessible by the Android launcher shortcut (no extra front screen).
+replace('''        showLabStart();
+    }
+
+    // SAF hands us a read-only stream.''','''        dispatchLaunch();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if(!importing) {
+            parameter=new ArrayList<>();
+            dispatchLaunch();
+        }
+    }
+
+    private boolean isLoaded(File root) {
+        return new File(root,"config").isDirectory() &&
+            (new File(root,"expansions/cards.cdb").isFile() || new File(root,"cards.cdb").isFile());
+    }
+
+    private void dispatchLaunch() {
+        if(isFinishing() || isDestroyed() || importing) return;
+        if(labStartDialog!=null && labStartDialog.isShowing()) labStartDialog.dismiss();
+        File root=new File(getFilesDir(),"multiplayer_lab");
+        if(hasInitialPack() && !initialPackAttempted &&
+           (!isLoaded(root)||!new File(getFilesDir(),"dmgx_bundle_v24_installed").isFile())) {
+            initialPackAttempted=true;
+            importLabZip(null,IMPORT_GAME_ZIP);
+            return;
+        }
+        if(!isLoaded(root)) {showLabStart();return;}
+        String action=getIntent()==null?null:getIntent().getAction();
+        if("org.dmgx.duel.multiplayerlab.intent.action.FFA".equals(action)) {
+            startActivityForResult(new Intent(this,io.github.edo9300.edopro.ffa.FfaRoomActivity.class),84);
+        } else if("org.dmgx.duel.multiplayerlab.intent.action.MANAGE_WORKDIR".equals(action)) {
+            showLabStart();
+        } else {
+            getWorkingDirectory();
+        }
+    }
+
+    // SAF hands us a read-only stream.''')
+replace('''                if(bundled && getFilesDir().getUsableSpace()<350L*1024*1024)
+                    throw new IOException("กรุณาเพิ่มพื้นที่ว่างอย่างน้อย 350 MB สำหรับข้อมูลเกม");''','''                if(bundled && getFilesDir().getUsableSpace()<700L*1024*1024)
+                    throw new IOException("กรุณาเพิ่มพื้นที่ว่างอย่างน้อย 700 MB สำหรับข้อมูลเกม");''')
+replace('''                    SnapshotConfig.freeze(stage);
+                    installBundledCore(stage);''','''                    // The latest bundled snapshot is the source of truth. Keep
+                    // old private deck/replay files that are missing in the new
+                    // snapshot; installStagedTree retains the full prior tree.
+                    if(root.isDirectory()) for(String folder:new String[]{"deck","replay"}) {
+                        File prior=new File(root,folder), dest=new File(stage,folder);
+                        if(prior.isDirectory()) {
+                            if(!dest.isDirectory()&&!dest.mkdirs())throw new IOException("Cannot preserve "+folder);
+                            ZipGameImport.mergeMissing(prior,dest);
+                        }
+                    }
+                    SnapshotConfig.freeze(stage);
+                    installBundledCore(stage);''')
+replace('''                    recordAssetsVersion();
+                }''','''                    recordAssetsVersion();
+                    if(bundled) {
+                        File marker=new File(getFilesDir(),"dmgx_bundle_v24_installed");
+                        if(!marker.exists()&&!marker.createNewFile())throw new IOException("Cannot record bundle update");
+                    }
+                }''')
+replace('''                    // Setup completed; display menu rather than starting native
+                    // gameplay immediately. The user can test FFA or legacy.
+                    showLabStart();''','''                    // The selected launch destination is opened automatically.
+                    if(bundled) dispatchLaunch(); else showLabStart();''')
+replace('DMGX self-contained setup v23','DMGX self-contained setup v24')
+# Add distinct shortcuts to the existing launcher; no proprietary UI is copied.
+shortcut=root/"src/main/res/xml/shortcuts.xml"
+shortcut.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+ <shortcut android:shortcutId="dmgx_ffa" android:enabled="true" android:shortcutShortLabel="@string/dmgx_ffa_shortcut">
+  <intent android:action="org.dmgx.duel.multiplayerlab.intent.action.FFA" android:targetPackage="org.dmgx.duel.multiplayerlab" android:targetClass="io.github.edo9300.edopro.MainActivity"/>
+ </shortcut>
+ <shortcut android:shortcutId="dmgx_data" android:enabled="true" android:shortcutShortLabel="@string/dmgx_data_shortcut">
+  <intent android:action="org.dmgx.duel.multiplayerlab.intent.action.MANAGE_WORKDIR" android:targetPackage="org.dmgx.duel.multiplayerlab" android:targetClass="io.github.edo9300.edopro.MainActivity"/>
+ </shortcut>
+</shortcuts>
+""")
+(root/"src/main/res/values/dmgx_shortcut_strings.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+ <string name="dmgx_ffa_shortcut">ดวล 3–4 คน</string>
+ <string name="dmgx_data_shortcut">จัดการข้อมูล</string>
+</resources>
+""")
+
 p.write_text(s)
 g=root/"build.gradle"
 b=g.read_text()
 assert b.count("versionCode 22")==1
-g.write_text(b.replace("versionCode 22","versionCode 23").replace("41.0.2-lab-startup22","41.0.2-lab-auto23"))
+g.write_text(b.replace("versionCode 22","versionCode 24").replace("41.0.2-lab-startup22","41.0.2-lab-auto24"))
 print("DMGX first launch auto setup prepared; no shared storage access")

@@ -35,3 +35,10 @@ jobs:
           path: candidate-lua
           persist-credentials: false
       - run: bash android-integration/ffa/build-jni.sh candidate candidate-core candidate-lua /tmp/ffa-jni
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FFA-host-regression-tools
+          path: |
+            /tmp/ffa-jni/libdmgx_ffa.so
+            /tmp/ffa-jni/classes/
+          retention-days: 2

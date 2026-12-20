@@ -169,6 +169,16 @@ JNIEXPORT jlong JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_create(JNIEn
         OCG_DuelOptions o{};jlong v[4];e->GetLongArrayRegion(seed,0,4,v);for(int k=0;k<4;++k)o.seed[k]=static_cast<uint64_t>(v[k]);
         o.flags=DUEL_MODE_MR5;o.team1={8000,5,1};o.team2={8000,5,1};o.cardReader=card;o.payload1=s.get();o.cardReaderDone=done;o.payload4=s.get();o.scriptReader=script;o.payload2=s.get();o.logHandler=log;o.payload3=s.get();
         if(OCG_CreateDuel(&s->duel,&o)!=OCG_DUEL_CREATION_SUCCESS||!s->duel)throw std::runtime_error("could not create native FFA duel");
+        // Load real shared script libraries in the same order as the normal client.
+        // Card scripts may use GetID(), aux, constants and summoning helpers.
+        for(const char* library:{"constant.lua","utility.lua"}){
+            if(!script(s.get(),s->duel,library)||s->fatal)
+                throw std::runtime_error(s->error.empty()?std::string("Missing or incompatible Lua library: ")+library:s->error);
+        }
+        // Never mask a failed bootstrap by creating an incomplete duel.
+        const char guard[]="assert(type(GetID)=='function' and type(aux)=='table', 'Lua shared library incomplete')";
+        if(!OCG_LoadScript(s->duel,guard,sizeof(guard)-1,"dmgx_bootstrap_check.lua")||s->fatal)
+            throw std::runtime_error(s->error.empty()?"Lua bootstrap failed":s->error);
         std::string setup=n==3?"Debug.SetupDuelists(3,0,1,2)":"Debug.SetupDuelists(4,0,1,2,3)";
         if(!OCG_LoadScript(s->duel,setup.data(),setup.size(),"dmgx_setup.lua"))throw std::runtime_error("FFA setup failed");
         for(int i=0;i<n;++i)for(int extra=0;extra<2;++extra){
