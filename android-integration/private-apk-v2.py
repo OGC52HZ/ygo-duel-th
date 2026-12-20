@@ -107,7 +107,7 @@ def repack(code,data,out):
    n.compress_type=i.compress_type;n.external_attr=i.external_attr;n.create_system=i.create_system
    n.comment=i.comment;n.file_size=i.file_size
    if n.compress_type==zipfile.ZIP_STORED and not i.is_dir():
-    align=16384 if n.filename.startswith("lib/") and n.filename.endswith(".so") else 4
+    align=16384 if n.filename.endswith(".so") else 4
     base=zb.fp.tell()+30+len(n.filename.encode("utf-8"))
     delta=(-base)%align
     if 0<delta<4:delta+=align
@@ -149,7 +149,7 @@ def aligned(path):
    if i.compress_type!=zipfile.ZIP_STORED or i.is_dir():continue
    f.seek(i.header_offset+26);nl,xl=struct.unpack("<HH",f.read(4))
    offset=i.header_offset+30+nl+xl
-   a=16384 if i.filename.startswith("lib/") and i.filename.endswith(".so") else 4
+   a=16384 if i.filename.endswith(".so") else 4
    assert offset%a==0,(i.filename,offset,a)
  print("PASS ZIP alignment (4 / 16384-byte native)")
 if __name__=="__main__":
