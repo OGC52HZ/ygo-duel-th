@@ -1,0 +1,32 @@
+name: Offline speech recognition tools
+on:
+  push:
+    branches: [offline-voice-tooling-v23]
+    paths: [.github/workflows/offline-voice-tools.yml]
+permissions:
+  contents: read
+jobs:
+  public-tools-only:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Build public whisper.cpp CLI and fetch public multilingual model
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth=1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper
+          cmake -S /tmp/whisper -B /tmp/whisper/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=OFF
+          cmake --build /tmp/whisper/build --target whisper-cli -j 2
+          mkdir public-tools
+          cp /tmp/whisper/build/bin/whisper-cli /tmp/whisper/LICENSE public-tools/
+          curl -fL --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin -o public-tools/ggml-small-q5_1.bin
+          test -s public-tools/ggml-small-q5_1.bin
+          ldd public-tools/whisper-cli
+          sha256sum public-tools/* > public-tools.sha256
+          mv public-tools.sha256 public-tools/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whisper-offline-public-tools
+          path: public-tools/
+          retention-days: 1
+          compression-level: 0
