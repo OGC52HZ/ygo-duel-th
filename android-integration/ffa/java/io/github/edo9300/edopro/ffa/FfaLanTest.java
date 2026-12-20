@@ -16,6 +16,8 @@ public final class FfaLanTest {
     private static final NativeFfa.Source SOURCE=new NativeFfa.Source(){
         public long[] readCard(int id){return new long[]{0,0,17,1000,1000,4,1,1};}
         public byte[] readScript(String n){
+            // The core constructs a zero-code placeholder before its libraries are loaded.
+            if(n.equals("c0.lua")) return null;
             String body;
             if(n.equals("constant.lua")) body="DMGX_FIXTURE_CONSTANT=1";
             else if(n.equals("utility.lua")) body="assert(DMGX_FIXTURE_CONSTANT==1); aux={}; function GetID() return self_table,self_code end";
