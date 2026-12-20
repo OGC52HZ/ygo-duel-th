@@ -17,7 +17,7 @@ import javax.net.ssl.*;
  */
 public final class FfaLan {
     private FfaLan(){}
-    private static final int MAGIC=0x444d4758, VERSION=2, POLL=1, SUBMIT=2;
+    private static final int MAGIC=0x444d4758, VERSION=3, POLL=1, SUBMIT=2;
     private static final int MAX_STATE=65536, MAX_PROMPT=65536, MAX_PICK=512;
     private static final SecureRandom RNG=new SecureRandom();
     private static byte[] random(){byte[] b=new byte[32];RNG.nextBytes(b);return b;}
@@ -57,8 +57,9 @@ public final class FfaLan {
     }
     /** Atomic core operations. Host seat 0 uses the same checks as a remote seat. */
     public static final class Gate{
-        private final long handle;private final int seats;
-        public Gate(long h,int n){if(n<3||n>4||h==0)throw new IllegalArgumentException();handle=h;seats=n;}
+        private final long handle;private final int seats;private final NativeFfa.Source source;
+        public Gate(long h,int n){this(h,n,null);}
+        public Gate(long h,int n,NativeFfa.Source src){if(n<3||n>4||h==0)throw new IllegalArgumentException();handle=h;seats=n;source=src;}
         public synchronized View poll(int seat){
             valid(seat);
             return new View(seat,NativeFfa.snapshot(handle,seat),NativeFfa.prompt(handle,seat),NativeFfa.cues(handle));
@@ -69,7 +70,8 @@ public final class FfaLan {
             if(v.state[6]!=sequence||v.state[7]!=seat||v.prompt.length==0)throw new IllegalStateException("Stale or unauthorized choice");
             if(picks==null||picks.size()>MAX_PICK)throw new IllegalArgumentException("Invalid number of choices");
             FfaPrompt p=FfaPrompt.parse(v.prompt,v.state[10]);
-            if(picks.stream().anyMatch(i->i==null||i<0||i>=p.choices.size()))throw new IllegalArgumentException("Unknown choice");
+            if(p.mode==7&&(picks.size()!=1||picks.get(0)==null||source==null||!p.isDeclarable(picks.get(0),source.readCard(picks.get(0)))))throw new IllegalArgumentException("Card does not match declaration");
+            if(p.mode!=5&&p.mode!=7&&picks.stream().anyMatch(i->i==null||i<0||i>=p.choices.size()))throw new IllegalArgumentException("Unknown choice");
             NativeFfa.respond(handle,seat,sequence,p.response(picks));
             return poll(seat);
         }
@@ -198,9 +200,10 @@ public final class FfaLan {
         public synchronized View poll()throws IOException{out.writeByte(POLL);out.flush();return readView(in,seat);}
         public synchronized View submit(int seq,List<Integer> picks)throws IOException{
             if(picks==null||picks.size()>MAX_PICK)throw new IOException("Invalid choice length");
-            for(Integer v:picks)if(v==null||v<0||v>=MAX_PICK)throw new IOException("Invalid choice index");
+            for(Integer v:picks)if(v==null||v<0)throw new IOException("Invalid choice index");
             out.writeByte(SUBMIT);out.writeInt(seq);out.writeInt(picks.size());for(int i:picks)out.writeInt(i);out.flush();return readView(in,seat);
         }
         @Override public void close(){try{socket.close();}catch(IOException ignored){}}
     }
 }
+

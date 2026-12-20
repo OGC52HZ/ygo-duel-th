@@ -105,6 +105,12 @@ public final class AndroidCardSource implements NativeFfa.Source {
         }catch(IOException ignored){}
         return null;
     }
+    public List<Integer> searchDeclarations(FfaPrompt prompt,String query,int limit){
+        String q=query.trim().toLowerCase(Locale.ROOT);List<Integer> out=new ArrayList<>();
+        for(int id:cards.keySet())if((q.isEmpty()||Integer.toString(id).contains(q)||name(id).toLowerCase(Locale.ROOT).contains(q))&&prompt.isDeclarable(id,cards.get(id)))out.add(id);
+        out.sort(Comparator.comparing((Integer id)->name(id),String.CASE_INSENSITIVE_ORDER).thenComparingInt(id->id));
+        return out.size()>limit?new ArrayList<>(out.subList(0,limit)):out;
+    }
     public boolean showMonsterSprites(){return !new File(root,"config/monster2d.off").isFile();}
 
     public static final class Deck {

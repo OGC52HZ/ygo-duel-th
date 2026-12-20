@@ -141,14 +141,14 @@ edit(j/"MainActivity.java",[
             } else showLabStart();
             return;
         }'''),
-    ("DMGX self-contained setup v24","DMGX self-contained setup v25")
+    ("DMGX self-contained setup v24","DMGX self-contained setup v26")
 ])
 # This is a private in-place upgrade, not a request to disable Play Protect.
 # Disable the app debugging flag; still sign the verified artifact separately.
 gradle=root/"build.gradle"
 s=gradle.read_text()
 assert s.count("versionCode 24")==1
-s=s.replace("versionCode 24","versionCode 25").replace("41.0.2-lab-auto24","41.0.2-auto25")
+s=s.replace("versionCode 24","versionCode 26").replace("41.0.2-lab-auto24","41.0.2-auto26")
 s+="\nandroid { buildTypes { debug { debuggable false } } }\n"
 gradle.write_text(s)
-print("PASS DMGX v25 native menu, 2D projection, progress dialog, scoped storage launch patch")
+print("PASS DMGX v26 native menu, 2D projection, progress dialog, scoped storage launch patch")

@@ -151,7 +151,7 @@ public final class FfaRoomActivity extends Activity {
             long[] seed=new long[4];SecureRandom rng=new SecureRandom();for(int i=0;i<4;i++)seed[i]=rng.nextLong();
             handle=NativeFfa.create(source,n,seed,main,extra);
             if(host){
-                gate=new FfaLan.Gate(handle,n);roomTls=new AndroidRoomTls();
+                gate=new FfaLan.Gate(handle,n,source);roomTls=new AndroidRoomTls();
                 server=new FfaLan.Server(roomTls.context,roomTls.certificate,gate,n,new InetSocketAddress(port));
                 return null;
             }
@@ -381,6 +381,35 @@ public final class FfaRoomActivity extends Activity {
         if(id>0){tile.setContentDescription(source.name(id));tile.setOnClickListener(v->inspectCard(id));}
         return tile;
     }
+    private void inspectPile(int[] s,int who,int loc){
+        LinearLayout list=linear(LinearLayout.VERTICAL);int off=11+6*s[0],n=s[off],total=0;
+        for(int k=0;k<n;k++){int o=off+1+8*k;if(s[o]!=who||s[o+1]!=loc||s[o+3]==0)continue;
+            int id=s[o+4];total++;Button b=button(source.name(id),()->inspectCard(id));b.setEnabled(id>0);list.addView(b);
+        }
+        if(total==0)list.addView(text("ไม่มีการ์ด",15,INK));
+        list.setBackgroundColor(DARK);ScrollView sc=new ScrollView(this);sc.addView(list);
+        new AlertDialog.Builder(this).setTitle((loc==16?"สุสาน":"เนรเทศ")+" ผู้เล่น "+(who+1)).setView(sc).setPositiveButton("ปิด",null).show();
+    }
+    private void declarationPanel(LinearLayout commands,FfaPrompt p){
+        EditText search=new EditText(this);search.setSingleLine(true);search.setTextColor(INK);search.setHintTextColor(0xff9bacbb);
+        search.setHint("ค้นชื่อการ์ดหรือรหัส");commands.addView(search);
+        LinearLayout results=linear(LinearLayout.VERTICAL);commands.addView(button("ค้นหา",()->{
+            results.removeAllViews();
+            List<Integer> cards=source.searchDeclarations(p,search.getText().toString(),50);
+            if(cards.isEmpty())results.addView(text("ไม่พบการ์ดที่ตรงเงื่อนไข",14,GOLD));
+            for(int id:cards){Button b=button(source.name(id)+" (#"+id+")",()->respond(Collections.singletonList(id)));b.setOnLongClickListener(v->{inspectCard(id);return true;});results.addView(b);}
+            if(cards.size()==50)results.addView(text("แสดงสูงสุด 50 รายการ — ระบุชื่อให้ละเอียดขึ้น",12,INK));
+        }));commands.addView(results);
+    }
+    private void counterPanel(LinearLayout commands,FfaPrompt p){
+        commands.addView(text("ต้องนำเคาน์เตอร์ออก "+p.target+" ตัว",15,INK));
+        List<EditText> inputs=new ArrayList<>();
+        for(FfaPrompt.Choice c:p.choices){
+            commands.addView(text(source.name(c.code)+" • ผู้เล่น "+(c.seat+1)+" • มี "+c.value,13,INK));
+            EditText q=new EditText(this);q.setTextColor(INK);q.setInputType(InputType.TYPE_CLASS_NUMBER);q.setSingleLine(true);q.setText("0");inputs.add(q);commands.addView(q);
+        }
+        commands.addView(button("ยืนยัน",()->{List<Integer> values=new ArrayList<>();try{for(EditText e:inputs)values.add(Integer.parseInt(e.getText().toString()));}catch(NumberFormatException e){Toast.makeText(this,"ระบุจำนวนเคาน์เตอร์",Toast.LENGTH_SHORT).show();return;}respond(values);}));
+    }
     private void renderBoard(){
         final int[] s=pendingState;final int viewer=activeViewer;final FfaPrompt p=prompt;
         screen("ผู้เล่น "+(viewer+1)+"  •  "+phase(s[2]));
@@ -407,11 +436,19 @@ public final class FfaRoomActivity extends Activity {
                     int[] c=slots.get((seat<<16)|(zone<<8)|k);String name=c==null||c[3]==0?(zone==4?(k<5?"M"+(k+1):"EX"+(k-4)):(k<5?"S"+(k+1):"F/P")):source.name(c[4]);
                     if(c!=null&&c[3]!=0&&zone==4&&c[4]!=0)name+="\n"+c[6]+"/"+c[7];
                     int visibleId=c!=null&&c[3]!=0?c[4]:0;
-                    boolean upright=c!=null&&visibleId>0&&zone==4&&(c[3]&5)!=0;
+                    boolean upright=c!=null&&visibleId>0&&zone==4&&(c[5]&5)!=0;
                     View card=cardTile(name,visibleId,colors[seat],c!=null&&c[3]!=0,upright);
                     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(zone==4?76:48),1);lp.setMargins(dp(1),dp(1),dp(1),dp(1));row.addView(card,lp);
                 }area.addView(row);
             }
+            LinearLayout piles=linear(LinearLayout.HORIZONTAL);
+            final int who=seat;
+            for(int loc:new int[]{16,32}){
+                final int zone=loc;int qty=s[11+6*who+(zone==16?3:4)];
+                Button b=button((zone==16?"สุสาน ":"เนรเทศ ")+qty,()->inspectPile(s,who,zone));
+                b.setTextSize(11);piles.addView(b,new LinearLayout.LayoutParams(0,dp(44),1));
+            }
+            area.addView(piles);
             LinearLayout.LayoutParams field=new LinearLayout.LayoutParams(0,-2,1);field.setMargins(dp(2),dp(2),dp(2),dp(2));pair.addView(area,field);
         }
         board.addView(text("การ์ดในมือของคุณ",14,TEAL));
@@ -430,9 +467,13 @@ public final class FfaRoomActivity extends Activity {
             commands.addView(text("อัปเดตอัตโนมัติจากเจ้าห้อง",12,INK));
         }else{
         commands.addView(text(p.title,17,GOLD));
+        if(p.mode==7)declarationPanel(commands,p);
+        else if(p.mode==5)counterPanel(commands,p);
+        else {
+        for(FfaPrompt.Choice c:p.mandatory){Button b=button(c.label+" • "+source.name(c.code),()->inspectCard(c.code));commands.addView(b);}
         for(int i=0;i<p.choices.size();i++){
             final int idx=i;FfaPrompt.Choice c=p.choices.get(i);
-            String label=c.label+(c.code>0?" • "+source.name(c.code):"");
+            String label=c.label+(c.code>0?" • "+source.name(c.code):"")+(c.seat>=0?" • P"+(c.seat+1):"");
             if(p.mode==0){
                 Button choice=button(label,()->respond(Collections.singletonList(idx)));
                 if(c.code>0)choice.setOnLongClickListener(v->{inspectCard(c.code);return true;});
@@ -443,9 +484,10 @@ public final class FfaRoomActivity extends Activity {
             }
         }
         if(p.mode!=0){
-            commands.addView(text("เลือก "+p.min+"–"+p.max+" รายการ",12,INK));
+            commands.addView(text(p.mode==6&&p.atLeast?"เลือกผลรวมอย่างน้อย "+p.target:p.mode==4?"เลือกตามลำดับที่ต้องการ":"เลือก "+p.min+"–"+p.max+" รายการ",12,INK));
             commands.addView(button("ยืนยัน",()->respond(new ArrayList<>(picked))));
             if(p.cancel)commands.addView(button("ยกเลิก",()->respond(Collections.emptyList())));
+        }
         }
         }
         commands.addView(button("ออกจากการดวลทดลอง",()->new AlertDialog.Builder(this).setMessage("ยืนยันออกจากการดวลนี้?")
@@ -453,7 +495,7 @@ public final class FfaRoomActivity extends Activity {
     }
     private void respond(List<Integer> list){
         final byte[] response;
-        try{response=prompt.response(list);}catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_SHORT).show();return;}
+        try{if(prompt.mode==7&&(list.size()!=1||!prompt.isDeclarable(list.get(0),source.readCard(list.get(0)))))throw new IllegalArgumentException("การ์ดไม่ตรงเงื่อนไข");response=prompt.response(list);}catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_SHORT).show();return;}
         final int seq=pendingState[6],seat=activeViewer;
         if(onlineMode!=0){
             ui.removeCallbacks(pollTask);

@@ -22,6 +22,7 @@ else
   "$cxx" -std=c++17 -O1 -shared -fPIC -fvisibility=hidden -I"$core" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" "$root/native/ffa_jni.cpp" "$out/core/"*.o "$out/lua/"*.o -Wl,-Bsymbolic -ldl -lm -o "$out/libdmgx_ffa.so"
   javac -encoding UTF-8 -d "$out/classes" $(find "$root/java" -name '*.java')
   java -Djava.library.path="$out" -cp "$out/classes" io.github.edo9300.edopro.ffa.FfaBridgeTest
+  java -Djava.library.path="$out" -cp "$out/classes" io.github.edo9300.edopro.ffa.FfaPromptTest
   keytool -genkeypair -alias dmgx -keyalg RSA -keysize 2048 -validity 2 -dname "CN=DMGX CI Room" -storetype PKCS12 -keystore "$out/ci-room.p12" -storepass dmgx-ci-only -keypass dmgx-ci-only -noprompt
   java -Djava.library.path="$out" -cp "$out/classes" io.github.edo9300.edopro.ffa.FfaLanTest "$out/ci-room.p12"
 fi
