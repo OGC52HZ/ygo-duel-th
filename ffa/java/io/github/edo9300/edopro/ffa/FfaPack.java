@@ -17,6 +17,7 @@ public final class FfaPack {
     public static final String PROFILE="NORMAL_ONLY_V1";
     public static final String TESTED_PROFILE="TESTED_EFFECTS_V1";
     public static final String TESTED_PROFILE_V2="TESTED_EFFECTS_V2";
+    public static final String TESTED_PROFILE_V3="TESTED_EFFECTS_V3";
     public final String profile;
     private final Map<Integer,String[]> effects=new TreeMap<>();
     private final Map<Integer,int[]> requiredCards=new TreeMap<>();
@@ -45,6 +46,7 @@ public final class FfaPack {
         if(lines.get(prefix.size()).equals("profile\t"+PROFILE))profile=PROFILE;
         else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE))profile=TESTED_PROFILE;
         else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE_V2))profile=TESTED_PROFILE_V2;
+        else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE_V3))profile=TESTED_PROFILE_V3;
         else throw new IOException("FFA pack profile mismatch");
         for(int i=prefix.size()+1;i<lines.size();i++){
             String[] p=lines.get(i).split("\\t",-1);
@@ -55,11 +57,11 @@ public final class FfaPack {
                 try{if(!cardIds.add(Integer.parseInt(p[1])))throw new IOException("Duplicate ID");}catch(NumberFormatException e){throw new IOException("Invalid ID",e);}
             }else if(p.length==2&&p[0].equals("proof-report")&&tested()&&p[1].matches("[0-9a-f]{64}")){
                 if(proofReportHash!=null)throw new IOException("Duplicate proof report");proofReportHash=p[1];
-            }else if((p.length==6&&profile.equals(TESTED_PROFILE)||p.length==7&&profile.equals(TESTED_PROFILE_V2))&&p[0].equals("effect")&&p[1].matches("[1-9][0-9]{0,9}")&&scenarioType(p[2])>0&&(profile.equals(TESTED_PROFILE_V2)||p[2].endsWith("_V1"))&&p[3].matches("[0-9a-f]{64}")&&p[4].matches("[0-9a-f]{64}")&&p[5].equals("3,4")){
+            }else if((p.length==6&&profile.equals(TESTED_PROFILE)||p.length==7&&dependentProfile())&&p[0].equals("effect")&&p[1].matches("[1-9][0-9]{0,9}")&&scenarioType(p[2])>0&&(profile.equals(TESTED_PROFILE_V3)||profile.equals(TESTED_PROFILE_V2)&&!p[2].endsWith("_V3")||p[2].endsWith("_V1"))&&p[3].matches("[0-9a-f]{64}")&&p[4].matches("[0-9a-f]{64}")&&p[5].equals("3,4")){
                 try{
                     int id=Integer.parseInt(p[1]);
                     if(effects.putIfAbsent(id,new String[]{p[2],p[3],p[4]})!=null)throw new IOException("Duplicate proof");
-                    if(profile.equals(TESTED_PROFILE_V2)){
+                    if(dependentProfile()){
                         int[] deps;
                         if(p[6].equals("-"))deps=new int[0];
                         else{
@@ -99,7 +101,8 @@ public final class FfaPack {
         // Do not silently resolve aliases or accept hidden/custom-only rows.
         return cardIds.contains(id)&&!effects.containsKey(id)&&alias==0&&(scope==1L||scope==2L||scope==3L)&&(type==0x11L||type==0x1011L);
     }
-    private boolean tested(){return profile.equals(TESTED_PROFILE)||profile.equals(TESTED_PROFILE_V2);}
+    private boolean dependentProfile(){return profile.equals(TESTED_PROFILE_V2)||profile.equals(TESTED_PROFILE_V3);}
+    private boolean tested(){return profile.equals(TESTED_PROFILE)||dependentProfile();}
     public int[] required(int id){int[] d=requiredCards.get(id);return d==null?new int[0]:d.clone();}
     private static int dependencyCount(String scenario){
         switch(scenario){case "NORMAL_SUMMON_SEARCH_V2":return 1;case "FUSION_SPELL_V2":case "FUSION_NORMAL_BOSS_V2":return 3;case "SYNCHRO_NORMAL_BOSS_V2":case "XYZ_NORMAL_BOSS_V2":case "LINK_NORMAL_BOSS_V2":return 2;default:return 0;}
@@ -119,6 +122,12 @@ public final class FfaPack {
             case "SYNCHRO_NORMAL_BOSS_V2":return 8193;
             case "XYZ_NORMAL_BOSS_V2":return 8388609;
             case "LINK_NORMAL_BOSS_V2":return 67108865;
+            case "FACE_DOWN_TARGET_V3":return 65538;
+            case "REMOTE_CHAIN_BOUNCE_V3":case "ATTACKING_SEAT_DESTRUCTION_V3":case "ATTACK_NEGATE_DAMAGE_V3":return 4;
+            case "BATTLE_BANISH_V3":case "BATTLE_PROTECTION_TARGET_SELF_DESTRUCT_V3":case "DISCARD_SPECIAL_SUMMON_V3":return 33;
+            case "ALL_SEAT_CONTINUOUS_BATTLE_V3":return 131076;
+            case "DISCARD_REMOTE_NEGATE_V3":return 1048580;
+            case "TEMP_CONTROL_RETURN_V3":return 2;
             default:return 0;
         }
     }

@@ -21,14 +21,20 @@ SCRIPTS="5caccbf54d7d27b5208bef3b7bf49936eafc203c"
 PROFILE="NORMAL_ONLY_V1"
 TESTED_PROFILE="TESTED_EFFECTS_V1"
 TESTED_PROFILE_V2="TESTED_EFFECTS_V2"
+TESTED_PROFILE_V3="TESTED_EFFECTS_V3"
 SCENARIO_TYPES={"SELF_DRAW_V1":2,"SELF_EQUIP_ATK_V1":262146,"TARGET_OPPONENT_SELECTION_CHAIN_V1":65538,"GLOBAL_ALL_PLAYERS_FIELD_V1":2,"REMOTE_CHAIN_DRAW_V1":4}
 ADDITIONAL_TYPES={"NORMAL_SUMMON_SEARCH_V2":33,"FLIP_TARGET_DESTROY_V2":2097185,"GY_REVIVAL_V2":2,
                   "BATTLE_ATK_MODIFIER_V2":65538,"COUNTER_CHAIN_NEGATE_V2":1048580,"OPPONENT_CONDITION_SUMMON_V2":33,
                   "TRIBUTE_TARGET_DESTROY_V2":33,"FUSION_SPELL_V2":2,"FUSION_NORMAL_BOSS_V2":65,
                   "SYNCHRO_NORMAL_BOSS_V2":8193,"XYZ_NORMAL_BOSS_V2":8388609,"LINK_NORMAL_BOSS_V2":67108865}
 SCENARIO_TYPES_V2={**SCENARIO_TYPES,**ADDITIONAL_TYPES}
+V3_ADDITIONAL_TYPES={"FACE_DOWN_TARGET_V3":65538,"REMOTE_CHAIN_BOUNCE_V3":4,"BATTLE_BANISH_V3":33,
+    "ALL_SEAT_CONTINUOUS_BATTLE_V3":131076,"BATTLE_PROTECTION_TARGET_SELF_DESTRUCT_V3":33,"DISCARD_REMOTE_NEGATE_V3":1048580,
+    "ATTACKING_SEAT_DESTRUCTION_V3":4,"ATTACK_NEGATE_DAMAGE_V3":4,"TEMP_CONTROL_RETURN_V3":2,"DISCARD_SPECIAL_SUMMON_V3":33}
+SCENARIO_TYPES_V3={**SCENARIO_TYPES_V2,**V3_ADDITIONAL_TYPES}
 V1_MARKERS=["self-draw","self-modification","global all-player field effect","single-opponent targeted selection","remote seat chained draw/selection"]
 V2_MARKERS=V1_MARKERS+["normal summon search","flip nonadjacent destruction","nonadjacent GY revival","battle modifier/expiry","nonadjacent counter-chain negate","nonadjacent opponent summon condition","tribute cost/nonadjacent target","Fusion summon/materials","Synchro summon/materials","Xyz summon/materials","Link summon/materials"]
+V3_MARKERS=V2_MARKERS+["nonadjacent face-down target","remote chain returns target to hand","battle-trigger banish both target cards","all-seat continuous battle restriction and removal","battle protection and target self-destruction","discard cost and remote spell negation","attacking-seat battle destruction","attack negate and attacking-seat damage","temporary nonadjacent control and return","discard-cost special summon"]
 EXTRA_TYPES={65,8193,8388609,67108865}
 DOMAIN_BASE="packages/duel-server/domain-core"
 RULES="packages/duel-server/src/banlists/multiplayer.ts"
@@ -178,15 +184,15 @@ def validate_proof(path,rows,stock,review,overrides):
     if path is None:return {},{}
     report=json.loads(path.read_text(encoding="utf-8"))
     kind=report.get("kind")
-    if kind not in ("DMGX_FFA_ACTUAL_PROOF_V1","DMGX_FFA_ACTUAL_PROOF_V2") or report.get("pins")!={"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS} or report.get("platform")!="LINUX_NATIVE_JNI_HOST" or not re.fullmatch("[0-9a-f]{64}",report.get("log_sha256","")):
+    if kind not in ("DMGX_FFA_ACTUAL_PROOF_V1","DMGX_FFA_ACTUAL_PROOF_V2","DMGX_FFA_ACTUAL_PROOF_V3") or report.get("pins")!={"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS} or report.get("platform")!="LINUX_NATIVE_JNI_HOST" or not re.fullmatch("[0-9a-f]{64}",report.get("log_sha256","")):
         raise ValueError("Proof report kind/source mismatch")
     if not all(re.fullmatch("[0-9a-f]{64}",report.get(k,"")) for k in ("jni_sha256","harness_class_sha256")):
         raise ValueError("Missing native or harness fingerprint")
     log=path.with_name("actual-effects.log").read_bytes()
     if hash_bytes(log)!=report["log_sha256"]:raise ValueError("Actual proof log hash mismatch")
     lines=log.decode("utf-8").splitlines()
-    expected=V2_MARKERS if kind.endswith("V2") else V1_MARKERS
-    scenario_types=SCENARIO_TYPES_V2 if kind.endswith("V2") else SCENARIO_TYPES
+    expected=V3_MARKERS if kind.endswith("V3") else V2_MARKERS if kind.endswith("V2") else V1_MARKERS
+    scenario_types=SCENARIO_TYPES_V3 if kind.endswith("V3") else SCENARIO_TYPES_V2 if kind.endswith("V2") else SCENARIO_TYPES
     if any(lines.count(f"PASS actual {name} {n} seats")!=1 for n in (3,4) for name in expected) or any("FAIL" in l or "Exception" in l for l in lines):
         raise ValueError("Missing, duplicated or failing actual scenario")
     entries=report.get("entries")
@@ -202,7 +208,7 @@ def validate_proof(path,rows,stock,review,overrides):
         raw=blob(stock,SCRIPTS,f"official/c{code}.lua")
         h=hash_bytes(raw)
         if e.get("stock_sha256")!=h:raise ValueError("Proof stock script mismatch")
-        if kind.endswith("V2"):
+        if kind.endswith(("V2","V3")):
             dependencies=e.get("dependencies")
             if not isinstance(dependencies,list):raise ValueError("Missing tested scenario dependencies")
             dep_ids=[]
@@ -216,7 +222,7 @@ def validate_proof(path,rows,stock,review,overrides):
             proofs[code]=(scenario,e["mechanics_sha256"],h,",".join(map(str,sorted(dep_ids))) if dep_ids else "-")
         else:proofs[code]=(scenario,e["mechanics_sha256"],h)
         scripts[f"script/c{code}.lua"]=raw
-    if kind.endswith("V2"):
+    if kind.endswith(("V2","V3")):
         for code,proof in proofs.items():
             deps=[] if proof[3]=="-" else list(map(int,proof[3].split(",")))
             for dep in deps:
@@ -247,7 +253,7 @@ def build(args):
         ds=conn.execute("SELECT "+",".join(DATAS)+" FROM datas ORDER BY id").fetchall()
         names={r[0]:r for r in conn.execute("SELECT "+",".join(TEXTS)+" FROM texts ORDER BY id")}
     proofs,effect_scripts=validate_proof(getattr(args,"effects_proof",None),{r[0]:r for r in ds},args.stock,review,overrides)
-    profile=TESTED_PROFILE_V2 if proofs and any(len(p)==4 for p in proofs.values()) else TESTED_PROFILE if proofs else PROFILE
+    profile=TESTED_PROFILE_V3 if proofs and any(p[0].endswith("_V3") for p in proofs.values()) else TESTED_PROFILE_V2 if proofs and any(len(p)==4 for p in proofs.values()) else TESTED_PROFILE if proofs else PROFILE
     helpers.update(effect_scripts)
     count=Counter();allowed=[];en=[]
     for row in ds:

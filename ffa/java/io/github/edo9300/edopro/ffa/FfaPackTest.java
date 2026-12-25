@@ -69,7 +69,18 @@ public final class FfaPackTest {
             Files.writeString(manifest,v2.replace("900000001,900000004","900000001"));reject(root);
             Files.writeString(manifest,v2.replace("900000001,900000004","900000001,900000001"));reject(root);
             Files.writeString(manifest,v2.replace(FfaPack.TESTED_PROFILE_V2,FfaPack.TESTED_PROFILE));reject(root);
-            System.out.println("PASS FFA pack pins, checksums, V1/V2 exact proof whitelist and material dependency rejection");
+            int v3id=900000005;long[] v3meta={0,0,4,0,0,0,0,0,3};
+            Path v3script=root.resolve("script/c"+v3id+".lua");Files.writeString(v3script,"-- synthetic V3 fixture");
+            String v3=m.replace(FfaPack.PROFILE,FfaPack.TESTED_PROFILE_V3)+"proof-report\t"+"0".repeat(64)+"\nfile\tscript/c"+v3id+".lua\t"+hash(v3script)+"\ncard\t"+v3id+"\neffect\t"+v3id+"\tREMOTE_CHAIN_BOUNCE_V3\t"+FfaPack.mechanicsHash(v3id,v3meta)+"\t"+hash(v3script)+"\t3,4\t-\n";
+            Files.writeString(manifest,v3);FfaPack vv=new FfaPack(root.toFile());
+            check(vv.permitted(v3id,v3meta),"V3 exact proof denied");
+            check(vv.required(v3id).length==0,"V3 unrequired dependency");
+            long[] changedV3=v3meta.clone();changedV3[2]=33;
+            check(!vv.permitted(v3id,changedV3),"V3 changed mechanics accepted");
+            Files.writeString(manifest,v3.replace(FfaPack.TESTED_PROFILE_V3,FfaPack.TESTED_PROFILE_V2));reject(root);
+            Files.writeString(manifest,v3.replace("REMOTE_CHAIN_BOUNCE_V3","ONE_OPPONENT_DIAGNOSTIC_V3"));reject(root);
+            Files.writeString(manifest,v3.replace("3,4\t-","3,4\t900000001"));reject(root);
+            System.out.println("PASS FFA pack pins, checksums, V1/V2/V3 exact proof whitelist and material dependency rejection");
         }finally{try(java.util.stream.Stream<Path> s=Files.walk(root)){for(Path p:(Iterable<Path>)s.sorted(Comparator.reverseOrder())::iterator)Files.delete(p);}}
     }
 }

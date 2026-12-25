@@ -101,6 +101,24 @@ class Tests(unittest.TestCase):
                 entry=next(e for e in entries if e["dependencies"])
                 entry["dependencies"][0]["mechanics_sha256"]="0"*64;p.write_text(json.dumps(report))
                 with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
+        # V3 requires the complete V2+new scenario manifest, not a diagnostic proof.
+        for i,(sc,typ) in enumerate(b.V3_ADDITIONAL_TYPES.items(),117):
+            rows[i]=card(i,typ=typ)
+            entries.append({"id":i,"scenario":sc,"mechanics_sha256":b.mechanics_hash(rows[i]),"stock_sha256":hashlib.sha256(raw).hexdigest(),"seats":[3,4],"dependencies":[]})
+        # Restore the intentionally corrupted V2 dependent hash before extension.
+        for e in entries:
+            for d in e["dependencies"]:d["mechanics_sha256"]=b.mechanics_hash(rows[d["id"]])
+        log3=("\n".join(f"PASS actual {name} {n} seats" for n in (3,4) for name in b.V3_MARKERS)+"\n").encode()
+        report3={**report,"kind":"DMGX_FFA_ACTUAL_PROOF_V3","entries":entries,"log_sha256":hashlib.sha256(log3).hexdigest()}
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"proof.json";p.with_name("actual-effects.log").write_bytes(log3);p.write_text(json.dumps(report3))
+            with patch.object(b,"blob",return_value=raw):
+                proofs,scripts=b.validate_proof(p,rows,"s",set(),{})
+                self.assertEqual(len(proofs),27)
+                self.assertTrue(any(v[0].endswith("_V3") for v in proofs.values()))
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",{117},{})
+                entries[-1]["scenario"]="ONE_OPPONENT_DIAGNOSTIC_V3";p.write_text(json.dumps(report3))
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
         main={i:f"normal {i}" for i in range(300,341)}
         extra=500;allowed={**main,extra:"extra fixture"}
         types={**{i:17 for i in main},extra:8193}
