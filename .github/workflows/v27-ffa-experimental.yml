@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ad8778305aa633930303a3b60ae629cf002eec0c
+          ref: cfc6c03e48e3377a4c4d78385d10125a4eb47a16
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ad8778305aa633930303a3b60ae629cf002eec0c
+          ref: cfc6c03e48e3377a4c4d78385d10125a4eb47a16
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -104,12 +104,12 @@ jobs:
       - name: Integrate optional source entry
         run: |
           set -o pipefail
-          test "$(git rev-parse HEAD)" = ad8778305aa633930303a3b60ae629cf002eec0c
+          test "$(git rev-parse HEAD)" = cfc6c03e48e3377a4c4d78385d10125a4eb47a16
           git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision ad8778305aa633930303a3b60ae629cf002eec0c | tee ffa-diagnostics-integrate.log
+          python3 tools/patch_diagnostics.py upstream --source-revision cfc6c03e48e3377a4c4d78385d10125a4eb47a16 | tee ffa-diagnostics-integrate.log
           git -C upstream diff --check
           grep -F 'if (!ffaPack.isFile()) { launchOriginalV27(); return; }' upstream/src/main/java/io.github.edo9300.edopro/MainActivity.java
           git -C upstream submodule status --recursive > ffa-upstream-submodules.txt
@@ -169,7 +169,7 @@ jobs:
                   assert aligns and min(aligns)>=16384, (lib,aligns)
                   print("ELF64 AArch64 16KB:",lib,aligns)
               dex=b"".join(z.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=ad8778305aa633930303a3b60ae629cf002eec0c"):
+              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=cfc6c03e48e3377a4c4d78385d10125a4eb47a16"):
                   assert marker in dex, marker
               print("PASS diagnostics classes and exact public source revision in compiled DEX")
               print("PASS separate FFA ARM64 native library / no private pack; compile-only, NOT installed")
