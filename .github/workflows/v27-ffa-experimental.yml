@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84
+          ref: ac67014da8b529df06843bcf1641bbd1c1e789c8
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84
+          ref: ac67014da8b529df06843bcf1641bbd1c1e789c8
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -104,16 +104,17 @@ jobs:
       - name: Integrate optional source entry
         run: |
           set -o pipefail
-          test "$(git rev-parse HEAD)" = cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84
+          test "$(git rev-parse HEAD)" = ac67014da8b529df06843bcf1641bbd1c1e789c8
           git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
           python3 tools/patch_voice.py upstream | tee ffa-voice-patch.log
           python3 tools/patch_replay.py upstream | tee ffa-replay-patch.log
+          python3 tools/patch_surrender_guard.py upstream | tee ffa-surrender-guard.log
           g++ -std=c++17 -O2 -I upstream/deps/edopro/gframe tests/test_voice_routing.cpp -o /tmp/voice-routing-tests
           /tmp/voice-routing-tests | tee ffa-voice-unit.log
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84 | tee ffa-diagnostics-integrate.log
+          python3 tools/patch_diagnostics.py upstream --source-revision ac67014da8b529df06843bcf1641bbd1c1e789c8 | tee ffa-diagnostics-integrate.log
           git -C upstream diff --check
           grep -F 'if (!ffaPack.isFile()) { launchOriginalV27(); return; }' upstream/src/main/java/io.github.edo9300.edopro/MainActivity.java
           git -C upstream submodule status --recursive > ffa-upstream-submodules.txt
@@ -191,7 +192,7 @@ jobs:
               assert hashlib.sha256(z.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")).hexdigest()=="075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125"
               print("PASS exact approved Thai-Latin bundled font bytes embedded in actual native client + license in APK")
               dex=b"".join(z.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84"):
+              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=ac67014da8b529df06843bcf1641bbd1c1e789c8"):
                   assert marker in dex, marker
               print("PASS diagnostics classes and exact public source revision in compiled DEX")
               print("PASS separate FFA ARM64 native library / no private pack; compile-only, NOT installed")
@@ -216,6 +217,7 @@ jobs:
             ffa-voice-patch.log
             ffa-voice-unit.log
             ffa-replay-patch.log
+            ffa-surrender-guard.log
             ffa-font-build.log
             ffa-font-evidence/
             ffa-native-libs-sha256.txt
