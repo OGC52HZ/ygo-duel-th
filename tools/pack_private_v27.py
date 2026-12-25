@@ -21,9 +21,11 @@ def check_manifest(data):
   assert {str(P(n).parent).replace('\\','/') for n in actual if '/' in n}<=dirs
   assert p+'libocgcorev8.so' in data
 def main():
- a=argparse.ArgumentParser();a.add_argument('--base',type=P,required=True);a.add_argument('--assets',type=P,required=True);a.add_argument('--native',type=P,required=True);a.add_argument('--out',type=P,required=True);a.add_argument('--thai-db',type=P);a.add_argument('--delta',type=P);a.add_argument('--ffa-pack',type=P);a.add_argument('--test-only',action='store_true')
+ a=argparse.ArgumentParser();a.add_argument('--base',type=P,required=True);a.add_argument('--assets',type=P,required=True);a.add_argument('--native',type=P,required=True);a.add_argument('--out',type=P,required=True);a.add_argument('--thai-db',type=P);a.add_argument('--delta',type=P);a.add_argument('--ffa-pack',type=P);a.add_argument('--ffa-profile',choices=('TESTED_EFFECTS_V2','TESTED_EFFECTS_V3','TESTED_EFFECTS_V4'));a.add_argument('--code-only-sha256');a.add_argument('--test-only',action='store_true')
  x=a.parse_args()
  if not x.test_only and not x.thai_db: raise SystemExit('Final build requires a separately verified Thai DB')
+ if x.ffa_pack and (not x.ffa_profile or not x.code_only_sha256 or sha(x.base)!=x.code_only_sha256):raise SystemExit('FFA profile and verified compiled code-only base SHA-256 required')
+ if not x.ffa_pack and (x.ffa_profile or x.code_only_sha256):raise SystemExit('FFA arguments require an FFA pack')
  if x.out.exists():raise SystemExit('Refuse to overwrite existing build')
  with zipfile.ZipFile(x.assets) as z:
   assert z.testzip() is None
@@ -115,7 +117,7 @@ def main():
    manifest=z.read(fp+'ffa-pack.tsv')
    rows=[line.split('\t') for line in manifest.decode('utf-8').splitlines()]
    assert rows[0]==['DMGX_FFA_PACK_V1']
-   assert ['profile','TESTED_EFFECTS_V2'] in rows
+   assert [r for r in rows if r[0]=='profile']==[['profile',x.ffa_profile]]
    files={r[1]:r[2] for r in rows if r[0]=='file' and len(r)==3}
    assert len(files)==sum(r[0]=='file' for r in rows)
    assert 'cards.cdb' in files and 'script/constant.lua' in files and 'script/utility.lua' in files
@@ -164,7 +166,7 @@ def main():
   for n,d in native.items():assert z.read(n)==d
   for n,d in asset.items():assert z.read(n)==d
   assert all(n in z.namelist() for n in ['AndroidManifest.xml','classes.dex','resources.arsc'])
- result={'test_only':x.test_only,'thai_db_included':bool(x.thai_db),'base_sha256':sha(x.base),'assets_sha256':sha(x.assets),'native_sha256':sha(x.native),'delta_sha256':sha(x.delta) if x.delta else None,'unsigned_sha256':sha(x.out),'bytes':x.out.stat().st_size,'assets_files':len(asset),'native_replaced':list(native),'gx_original_included':False,'ffa_experimental_pack':bool(x.ffa_pack),'test_status':'archive integrity only, requires zipalign/signature/device test'}
+ result={'test_only':x.test_only,'thai_db_included':bool(x.thai_db),'base_sha256':sha(x.base),'assets_sha256':sha(x.assets),'native_sha256':sha(x.native),'delta_sha256':sha(x.delta) if x.delta else None,'unsigned_sha256':sha(x.out),'bytes':x.out.stat().st_size,'assets_files':len(asset),'native_replaced':list(native),'gx_original_included':False,'ffa_experimental_pack':bool(x.ffa_pack),'ffa_profile':x.ffa_profile,'test_status':'archive integrity only, requires zipalign/signature/device test'}
  x.out.with_suffix('.report.json').write_text(json.dumps(result,indent=2))
  print(json.dumps(result,indent=2))
 if __name__=='__main__':main()
