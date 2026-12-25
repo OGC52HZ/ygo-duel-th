@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d4748e179e4c4bb234825db92d6dcc9ef0fa90c7
+          ref: 04c70c2bab3970ad3df7c88ac927c7c1295d32bd
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -68,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d4748e179e4c4bb234825db92d6dcc9ef0fa90c7
+          ref: 04c70c2bab3970ad3df7c88ac927c7c1295d32bd
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -101,7 +101,7 @@ jobs:
           java-version: '17'
       - name: Integrate optional source entry
         run: |
-          test "$(git rev-parse HEAD)" = d4748e179e4c4bb234825db92d6dcc9ef0fa90c7
+          test "$(git rev-parse HEAD)" = 04c70c2bab3970ad3df7c88ac927c7c1295d32bd
           git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
