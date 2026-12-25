@@ -79,6 +79,35 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
                 entries[0]["seats"]=[3,4];entries[0]["stock_sha256"]="0"*64;save()
                 with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
+    def test_v2_proof_and_deck_dependencies(self):
+        raw=b"-- fixture"
+        rows={100+i:card(100+i,typ=typ) for i,typ in enumerate(b.SCENARIO_TYPES_V2.values())}
+        for n in range(200,205):rows[n]=card(n)
+        by_scenario=dict(zip(b.SCENARIO_TYPES_V2,range(100,117)))
+        def level(row,l):r=list(row);r[7]=l;return tuple(r)
+        rows[203]=level(card(203,typ=4113),3);rows[204]=level(card(204),3)
+        rows[by_scenario["SYNCHRO_NORMAL_BOSS_V2"]]=level(rows[by_scenario["SYNCHRO_NORMAL_BOSS_V2"]],6)
+        rows[by_scenario["LINK_NORMAL_BOSS_V2"]]=level(rows[by_scenario["LINK_NORMAL_BOSS_V2"]],2)
+        dep_ids={"NORMAL_SUMMON_SEARCH_V2":[200],"FUSION_SPELL_V2":[by_scenario["FUSION_NORMAL_BOSS_V2"],200,201],"FUSION_NORMAL_BOSS_V2":[by_scenario["FUSION_SPELL_V2"],200,201],"SYNCHRO_NORMAL_BOSS_V2":[203,204],"XYZ_NORMAL_BOSS_V2":[200,201],"LINK_NORMAL_BOSS_V2":[200,201]}
+        entries=[{"id":code,"scenario":scenario,"mechanics_sha256":b.mechanics_hash(rows[code]),"stock_sha256":hashlib.sha256(raw).hexdigest(),"seats":[3,4],"dependencies":[{"id":d,"mechanics_sha256":b.mechanics_hash(rows[d])} for d in dep_ids.get(scenario,[])]} for code,scenario in zip(range(100,117),b.SCENARIO_TYPES_V2)]
+        log=("\n".join(f"PASS actual {name} {n} seats" for n in (3,4) for name in b.V2_MARKERS)+"\n").encode()
+        report={"kind":"DMGX_FFA_ACTUAL_PROOF_V2","pins":{"core":b.CORE,"domain":b.DOMAIN,"lua":b.LUA,"scripts":b.SCRIPTS},"platform":"LINUX_NATIVE_JNI_HOST","log_sha256":hashlib.sha256(log).hexdigest(),"jni_sha256":"1"*64,"harness_class_sha256":"2"*64,"entries":entries}
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"proof.json";p.with_name("actual-effects.log").write_bytes(log);p.write_text(json.dumps(report))
+            with patch.object(b,"blob",return_value=raw):
+                proofs,scripts=b.validate_proof(p,rows,"s",set(),{})
+                self.assertEqual(len(proofs),17)
+                self.assertTrue(any(v[3]!="-" for v in proofs.values()))
+                entry=next(e for e in entries if e["dependencies"])
+                entry["dependencies"][0]["mechanics_sha256"]="0"*64;p.write_text(json.dumps(report))
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
+        main={i:f"normal {i}" for i in range(300,341)}
+        extra=500;allowed={**main,extra:"extra fixture"}
+        types={**{i:17 for i in main},extra:8193}
+        deck="#main\n"+"\n".join(map(str,range(300,340)))+"\n#extra\n500\n!side\n"
+        self.assertEqual(b.deck_validate(deck,allowed,types,{extra:[300,301]})["extra"],[500])
+        with self.assertRaises(ValueError):b.deck_validate(deck,allowed,types,{extra:[300,340]})
+        with self.assertRaises(ValueError):b.deck_validate(deck.replace("#extra\n500","#extra\n300"),allowed,types,{})
     def test_private_output(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); db=root/"input.cdb"

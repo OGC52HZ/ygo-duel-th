@@ -56,7 +56,20 @@ public final class FfaPackTest {
             Files.writeString(manifest,tested.replace(effectHash,"0".repeat(64)));reject(root);
             Files.writeString(manifest,tested.replace(FfaPack.TESTED_PROFILE,FfaPack.PROFILE));reject(root);
             Files.writeString(manifest,tested.replace("effect\t"+effect,"effect\t900000003"));reject(root);
-            System.out.println("PASS FFA pack pins, checksums, normal/tested exact proof whitelist, duplicate/traversal rejection");
+            // V2 dependency gate is independent of the V1 proof and must not broaden V1.
+            int extra=900000003;long[] extraMeta={0,0,8193,2600,800,6,1,1,3};
+            Path extraScript=root.resolve("script/c"+extra+".lua");Files.writeString(extraScript,"-- synthetic summon fixture");
+            int otherNormal=900000004;
+            String v2=m.replace(FfaPack.PROFILE,FfaPack.TESTED_PROFILE_V2)+"proof-report\t"+"0".repeat(64)+"\nfile\tscript/c"+extra+".lua\t"+hash(extraScript)+"\ncard\t"+extra+"\ncard\t"+otherNormal+"\neffect\t"+extra+"\tSYNCHRO_NORMAL_BOSS_V2\t"+FfaPack.mechanicsHash(extra,extraMeta)+"\t"+hash(extraScript)+"\t3,4\t900000001,900000004\n";
+            Files.writeString(manifest,v2);
+            FfaPack v=new FfaPack(root.toFile());
+            check(v.permitted(extra,extraMeta),"V2 exact Extra proof denied");
+            check(Arrays.equals(v.required(extra),new int[]{900000001,900000004}),"V2 dependencies");
+            Files.writeString(manifest,v2.replace("card\t"+otherNormal+"\n",""));reject(root);
+            Files.writeString(manifest,v2.replace("900000001,900000004","900000001"));reject(root);
+            Files.writeString(manifest,v2.replace("900000001,900000004","900000001,900000001"));reject(root);
+            Files.writeString(manifest,v2.replace(FfaPack.TESTED_PROFILE_V2,FfaPack.TESTED_PROFILE));reject(root);
+            System.out.println("PASS FFA pack pins, checksums, V1/V2 exact proof whitelist and material dependency rejection");
         }finally{try(java.util.stream.Stream<Path> s=Files.walk(root)){for(Path p:(Iterable<Path>)s.sorted(Comparator.reverseOrder())::iterator)Files.delete(p);}}
     }
 }

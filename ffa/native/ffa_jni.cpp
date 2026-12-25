@@ -218,6 +218,32 @@ JNIEXPORT void JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_respond(JNIEn
         auto n=e->GetArrayLength(payload);if(n<1||n>4096)throw std::runtime_error("response length");std::vector<jbyte> b(n);e->GetByteArrayRegion(payload,0,n,b.data());OCG_DuelSetResponse(s.duel,b.data(),n);s.placeSeat=-1;advance(s);if(s.fatal)throw std::runtime_error(s.error);
     }catch(const std::exception& x){raise(e,x.what());}
 }
+#if !defined(__ANDROID__)
+// Host-only fixture probe. Never expose material identities over the room protocol.
+JNIEXPORT jintArray JNICALL Java_io_github_edo9300_edopro_ffa_FfaExtraDeckTest_overlayCodes(JNIEnv* e,jclass,jlong id,jint seat,jint boss){
+    std::lock_guard<std::mutex> lock(mu);try{
+        auto& s=get(e,id);
+        if(seat<0||seat>=static_cast<int>(s.seats))throw std::runtime_error("invalid probe seat");
+        for(unsigned seq=0;seq<7;++seq){
+            auto c=queryCard(s,seat,LOCATION_MZONE,seq);
+            if(!c.present||c.code!=boss)continue;
+            OCG_QueryInfo q{QUERY_OVERLAY_CARD,static_cast<uint8_t>(seat),LOCATION_MZONE,seq,0};
+            uint32_t n=0;auto data=static_cast<const uint8_t*>(OCG_DuelQuery(s.duel,&n,&q));Reader r{data,n};
+            while(r.n){
+                auto z=r.get<uint16_t>();if(z<4||z>r.n)throw std::runtime_error("invalid overlay TLV");
+                Reader item{r.p,z};auto field=item.get<uint32_t>();
+                if(field==QUERY_OVERLAY_CARD){
+                    auto count=item.get<uint32_t>();if(count>64||item.n!=count*4)throw std::runtime_error("invalid overlay count");
+                    std::vector<jint> codes;for(unsigned k=0;k<count;++k)codes.push_back(static_cast<jint>(item.get<uint32_t>()));return ints(e,codes);
+                }
+                r.skip(z);
+            }
+            return ints(e,{});
+        }
+        throw std::runtime_error("probe boss not in monster zone");
+    }catch(const std::exception& x){raise(e,x.what());return nullptr;}
+}
+#endif
 JNIEXPORT jstring JNICALL Java_io_github_edo9300_edopro_ffa_NativeFfa_error(JNIEnv* e,jclass,jlong id){
     std::lock_guard<std::mutex> lock(mu);try{return e->NewStringUTF(get(e,id).error.c_str());}catch(const std::exception& x){raise(e,x.what());return nullptr;}
 }

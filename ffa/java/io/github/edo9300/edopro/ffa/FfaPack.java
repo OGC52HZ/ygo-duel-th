@@ -16,8 +16,10 @@ public final class FfaPack {
     public static final String SCRIPTS="5caccbf54d7d27b5208bef3b7bf49936eafc203c";
     public static final String PROFILE="NORMAL_ONLY_V1";
     public static final String TESTED_PROFILE="TESTED_EFFECTS_V1";
+    public static final String TESTED_PROFILE_V2="TESTED_EFFECTS_V2";
     public final String profile;
     private final Map<Integer,String[]> effects=new TreeMap<>();
+    private final Map<Integer,int[]> requiredCards=new TreeMap<>();
     private String proofReportHash;
     private final File root;
     private final Map<String,String> hashes=new TreeMap<>();
@@ -42,6 +44,7 @@ public final class FfaPack {
         if(lines.size()<=prefix.size()||!lines.subList(0,prefix.size()).equals(prefix))throw new IOException("FFA pack version mismatch");
         if(lines.get(prefix.size()).equals("profile\t"+PROFILE))profile=PROFILE;
         else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE))profile=TESTED_PROFILE;
+        else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE_V2))profile=TESTED_PROFILE_V2;
         else throw new IOException("FFA pack profile mismatch");
         for(int i=prefix.size()+1;i<lines.size();i++){
             String[] p=lines.get(i).split("\\t",-1);
@@ -50,18 +53,33 @@ public final class FfaPack {
                 if(hashes.putIfAbsent(p[1],p[2])!=null)throw new IOException("Duplicate file");
             }else if(p.length==2&&p[0].equals("card")&&p[1].matches("[1-9][0-9]{0,9}")){
                 try{if(!cardIds.add(Integer.parseInt(p[1])))throw new IOException("Duplicate ID");}catch(NumberFormatException e){throw new IOException("Invalid ID",e);}
-            }else if(p.length==2&&p[0].equals("proof-report")&&profile.equals(TESTED_PROFILE)&&p[1].matches("[0-9a-f]{64}")){
+            }else if(p.length==2&&p[0].equals("proof-report")&&tested()&&p[1].matches("[0-9a-f]{64}")){
                 if(proofReportHash!=null)throw new IOException("Duplicate proof report");proofReportHash=p[1];
-            }else if(p.length==6&&p[0].equals("effect")&&profile.equals(TESTED_PROFILE)&&p[1].matches("[1-9][0-9]{0,9}")&&scenarioType(p[2])>0&&p[3].matches("[0-9a-f]{64}")&&p[4].matches("[0-9a-f]{64}")&&p[5].equals("3,4")){
-                try{if(effects.putIfAbsent(Integer.parseInt(p[1]),new String[]{p[2],p[3],p[4]})!=null)throw new IOException("Duplicate proof");}catch(NumberFormatException e){throw new IOException("Invalid proof ID",e);}
+            }else if((p.length==6&&profile.equals(TESTED_PROFILE)||p.length==7&&profile.equals(TESTED_PROFILE_V2))&&p[0].equals("effect")&&p[1].matches("[1-9][0-9]{0,9}")&&scenarioType(p[2])>0&&(profile.equals(TESTED_PROFILE_V2)||p[2].endsWith("_V1"))&&p[3].matches("[0-9a-f]{64}")&&p[4].matches("[0-9a-f]{64}")&&p[5].equals("3,4")){
+                try{
+                    int id=Integer.parseInt(p[1]);
+                    if(effects.putIfAbsent(id,new String[]{p[2],p[3],p[4]})!=null)throw new IOException("Duplicate proof");
+                    if(profile.equals(TESTED_PROFILE_V2)){
+                        int[] deps;
+                        if(p[6].equals("-"))deps=new int[0];
+                        else{
+                            if(!p[6].matches("[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,2}"))throw new IOException("Invalid dependency IDs");
+                            deps=Arrays.stream(p[6].split(",")).mapToInt(Integer::parseInt).toArray();
+                            if(Arrays.stream(deps).distinct().count()!=deps.length||Arrays.stream(deps).anyMatch(x->x==id))throw new IOException("Duplicate/self dependency");
+                        }
+                        if(deps.length!=dependencyCount(p[2]))throw new IOException("Incomplete proof dependencies");
+                        requiredCards.put(id,deps);
+                    }
+                }catch(NumberFormatException e){throw new IOException("Invalid proof ID",e);}
             }else throw new IOException("Unknown manifest row");
         }
         if(!hashes.containsKey("cards.cdb")||!hashes.containsKey("script/constant.lua")||!hashes.containsKey("script/utility.lua")||cardIds.isEmpty())throw new IOException("Incomplete pack");
-        if(profile.equals(TESTED_PROFILE)&&(effects.isEmpty()||proofReportHash==null))throw new IOException("Tested profile requires proofs");
+        if(tested()&&(effects.isEmpty()||proofReportHash==null))throw new IOException("Tested profile requires proofs");
         for(Map.Entry<Integer,String[]> e:effects.entrySet()){
             if(!cardIds.contains(e.getKey())||!e.getValue()[2].equals(hashes.get("script/c"+e.getKey()+".lua")))
                 throw new IOException("Missing effect script hash or card proof");
         }
+        for(int[] deps:requiredCards.values())for(int id:deps)if(!cardIds.contains(id))throw new IOException("Unlisted proof dependency");
         for(String p:hashes.keySet()){
             if(p.matches("script/c[0-9]+[.]lua")){
                 try{int id=Integer.parseInt(p.substring(8,p.length()-4));if(!effects.containsKey(id))throw new IOException("Unproven effect script");}
@@ -81,12 +99,26 @@ public final class FfaPack {
         // Do not silently resolve aliases or accept hidden/custom-only rows.
         return cardIds.contains(id)&&!effects.containsKey(id)&&alias==0&&(scope==1L||scope==2L||scope==3L)&&(type==0x11L||type==0x1011L);
     }
+    private boolean tested(){return profile.equals(TESTED_PROFILE)||profile.equals(TESTED_PROFILE_V2);}
+    public int[] required(int id){int[] d=requiredCards.get(id);return d==null?new int[0]:d.clone();}
+    private static int dependencyCount(String scenario){
+        switch(scenario){case "NORMAL_SUMMON_SEARCH_V2":return 1;case "FUSION_SPELL_V2":case "FUSION_NORMAL_BOSS_V2":return 3;case "SYNCHRO_NORMAL_BOSS_V2":case "XYZ_NORMAL_BOSS_V2":case "LINK_NORMAL_BOSS_V2":return 2;default:return 0;}
+    }
     private static long scenarioType(String scenario){
         switch(scenario){
             case "SELF_DRAW_V1":case "GLOBAL_ALL_PLAYERS_FIELD_V1":return 2;
             case "SELF_EQUIP_ATK_V1":return 262146;
             case "TARGET_OPPONENT_SELECTION_CHAIN_V1":return 65538;
             case "REMOTE_CHAIN_DRAW_V1":return 4;
+            case "NORMAL_SUMMON_SEARCH_V2":case "OPPONENT_CONDITION_SUMMON_V2":case "TRIBUTE_TARGET_DESTROY_V2":return 33;
+            case "FLIP_TARGET_DESTROY_V2":return 2097185;
+            case "GY_REVIVAL_V2":case "FUSION_SPELL_V2":return 2;
+            case "BATTLE_ATK_MODIFIER_V2":return 65538;
+            case "COUNTER_CHAIN_NEGATE_V2":return 1048580;
+            case "FUSION_NORMAL_BOSS_V2":return 65;
+            case "SYNCHRO_NORMAL_BOSS_V2":return 8193;
+            case "XYZ_NORMAL_BOSS_V2":return 8388609;
+            case "LINK_NORMAL_BOSS_V2":return 67108865;
             default:return 0;
         }
     }
@@ -99,7 +131,7 @@ public final class FfaPack {
     public boolean permitted(int id,long[] data){
         if(data==null||data.length!=9)return false;
         if(permitted(id,data[2],data[0],data[8]))return true;
-        if(!profile.equals(TESTED_PROFILE)||data[0]!=0||!(data[8]==1||data[8]==2||data[8]==3))return false;
+        if(!tested()||data[0]!=0||!(data[8]==1||data[8]==2||data[8]==3))return false;
         String[] proof=effects.get(id);
         return proof!=null&&scenarioType(proof[0])==data[2]&&proof[1].equals(mechanicsHash(id,data));
     }

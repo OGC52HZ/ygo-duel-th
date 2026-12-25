@@ -133,6 +133,9 @@ public final class AndroidCardSource implements NativeFfa.Source {
             int n=copies.getOrDefault(key,0)+1;copies.put(key,n);
             if(n>3)throw new IOException("การ์ดชื่อเดียวกันเกิน 3 ใบ: "+name(canonical));
         }
+        Set<Integer> activeIds=new HashSet<>(main);activeIds.addAll(extra);
+        for(int id:activeIds)for(int dependency:pack.required(id))if(!activeIds.contains(dependency))
+            throw new IOException("เด็คขาดการ์ดที่ต้องใช้ในกรณีทดสอบ: "+name(dependency));
         Collections.shuffle(main, random);
         int[] m=new int[main.size()],e=new int[extra.size()];
         for(int i=0;i<m.length;i++)m[i]=main.get(i);for(int i=0;i<e.length;i++)e[i]=extra.get(i);

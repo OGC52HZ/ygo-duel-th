@@ -20,7 +20,16 @@ LUA="75ea9ccbea7c4886f30da147fb67b693b2624c26"
 SCRIPTS="5caccbf54d7d27b5208bef3b7bf49936eafc203c"
 PROFILE="NORMAL_ONLY_V1"
 TESTED_PROFILE="TESTED_EFFECTS_V1"
+TESTED_PROFILE_V2="TESTED_EFFECTS_V2"
 SCENARIO_TYPES={"SELF_DRAW_V1":2,"SELF_EQUIP_ATK_V1":262146,"TARGET_OPPONENT_SELECTION_CHAIN_V1":65538,"GLOBAL_ALL_PLAYERS_FIELD_V1":2,"REMOTE_CHAIN_DRAW_V1":4}
+ADDITIONAL_TYPES={"NORMAL_SUMMON_SEARCH_V2":33,"FLIP_TARGET_DESTROY_V2":2097185,"GY_REVIVAL_V2":2,
+                  "BATTLE_ATK_MODIFIER_V2":65538,"COUNTER_CHAIN_NEGATE_V2":1048580,"OPPONENT_CONDITION_SUMMON_V2":33,
+                  "TRIBUTE_TARGET_DESTROY_V2":33,"FUSION_SPELL_V2":2,"FUSION_NORMAL_BOSS_V2":65,
+                  "SYNCHRO_NORMAL_BOSS_V2":8193,"XYZ_NORMAL_BOSS_V2":8388609,"LINK_NORMAL_BOSS_V2":67108865}
+SCENARIO_TYPES_V2={**SCENARIO_TYPES,**ADDITIONAL_TYPES}
+V1_MARKERS=["self-draw","self-modification","global all-player field effect","single-opponent targeted selection","remote seat chained draw/selection"]
+V2_MARKERS=V1_MARKERS+["normal summon search","flip nonadjacent destruction","nonadjacent GY revival","battle modifier/expiry","nonadjacent counter-chain negate","nonadjacent opponent summon condition","tribute cost/nonadjacent target","Fusion summon/materials","Synchro summon/materials","Xyz summon/materials","Link summon/materials"]
+EXTRA_TYPES={65,8193,8388609,67108865}
 DOMAIN_BASE="packages/duel-server/domain-core"
 RULES="packages/duel-server/src/banlists/multiplayer.ts"
 DATAS=("id","ot","alias","setcode","type","atk","def","level","race","attribute","category")
@@ -98,7 +107,8 @@ def create_db(path, rows, texts, locale=False):
     finally:
         conn.close()
 
-def deck_validate(text, allowed_names):
+def deck_validate(text, allowed_names, allowed_types=None, dependencies=None):
+    allowed_types=allowed_types or {};dependencies=dependencies or {}
     piles={"main":[],"extra":[],"side":[]}
     section=None
     for raw in text.splitlines():
@@ -112,8 +122,14 @@ def deck_validate(text, allowed_names):
             if code not in allowed_names:
                 raise ValueError("Unsupported or non-canonical card ID")
             piles[section].append(code)
-    if not 40<=len(piles["main"])<=60 or piles["extra"] or len(piles["side"])>15:
-        raise ValueError("Normal-only deck size/Extra invalid")
+    if not 40<=len(piles["main"])<=60 or len(piles["extra"])>15 or len(piles["side"])>15:
+        raise ValueError("Deck size invalid")
+    if any(allowed_types.get(i) in EXTRA_TYPES for i in piles["main"]) or any(allowed_types.get(i) not in EXTRA_TYPES for i in piles["extra"]):
+        raise ValueError("Invalid Main/Extra card location")
+    active=set(piles["main"]+piles["extra"])
+    for code in active:
+        if not set(dependencies.get(code,())).issubset(active):
+            raise ValueError("Missing tested scenario deck dependency")
     counts=Counter(allowed_names[code].casefold() for cards in piles.values() for code in cards)
     if any(n>3 for n in counts.values()):
         raise ValueError("Copy limit exceeded")
@@ -161,31 +177,63 @@ def mechanics_hash(row):
 def validate_proof(path,rows,stock,review,overrides):
     if path is None:return {},{}
     report=json.loads(path.read_text(encoding="utf-8"))
-    if report.get("kind")!="DMGX_FFA_ACTUAL_PROOF_V1" or report.get("pins")!={"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS} or report.get("platform")!="LINUX_NATIVE_JNI_HOST" or not re.fullmatch("[0-9a-f]{64}",report.get("log_sha256","")):
+    kind=report.get("kind")
+    if kind not in ("DMGX_FFA_ACTUAL_PROOF_V1","DMGX_FFA_ACTUAL_PROOF_V2") or report.get("pins")!={"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS} or report.get("platform")!="LINUX_NATIVE_JNI_HOST" or not re.fullmatch("[0-9a-f]{64}",report.get("log_sha256","")):
         raise ValueError("Proof report kind/source mismatch")
     if not all(re.fullmatch("[0-9a-f]{64}",report.get(k,"")) for k in ("jni_sha256","harness_class_sha256")):
         raise ValueError("Missing native or harness fingerprint")
     log=path.with_name("actual-effects.log").read_bytes()
     if hash_bytes(log)!=report["log_sha256"]:raise ValueError("Actual proof log hash mismatch")
     lines=log.decode("utf-8").splitlines()
-    expected=["self-draw","self-modification","global all-player field effect","single-opponent targeted selection","remote seat chained draw/selection"]
+    expected=V2_MARKERS if kind.endswith("V2") else V1_MARKERS
+    scenario_types=SCENARIO_TYPES_V2 if kind.endswith("V2") else SCENARIO_TYPES
     if any(lines.count(f"PASS actual {name} {n} seats")!=1 for n in (3,4) for name in expected) or any("FAIL" in l or "Exception" in l for l in lines):
         raise ValueError("Missing, duplicated or failing actual scenario")
     entries=report.get("entries")
-    if not isinstance(entries,list) or len(entries)!=len(SCENARIO_TYPES) or {e.get("scenario") for e in entries}!=set(SCENARIO_TYPES):raise ValueError("Incomplete actual host proof entries")
+    if not isinstance(entries,list) or len(entries)!=len(scenario_types) or {e.get("scenario") for e in entries}!=set(scenario_types):raise ValueError("Incomplete actual host proof entries")
     proofs={};scripts={}
     for e in entries:
         code=e.get("id");scenario=e.get("scenario")
         row=rows.get(code)
-        if type(code)!=int or code in proofs or not row or row[1] not in (1,2,3) or row[2]!=0 or SCENARIO_TYPES.get(scenario)!=row[4] or code in review or code in overrides:
+        if type(code)!=int or code in proofs or not row or row[1] not in (1,2,3) or row[2]!=0 or scenario_types.get(scenario)!=row[4] or code in review or code in overrides:
             raise ValueError("Unsupported, noncanonical, or upstream-deferred proof card")
         if e.get("seats")!=[3,4] or e.get("mechanics_sha256")!=mechanics_hash(row):
             raise ValueError("Proof seat coverage or mechanics mismatch")
         raw=blob(stock,SCRIPTS,f"official/c{code}.lua")
         h=hash_bytes(raw)
         if e.get("stock_sha256")!=h:raise ValueError("Proof stock script mismatch")
-        proofs[code]=(scenario,e["mechanics_sha256"],h)
+        if kind.endswith("V2"):
+            dependencies=e.get("dependencies")
+            if not isinstance(dependencies,list):raise ValueError("Missing tested scenario dependencies")
+            dep_ids=[]
+            for dep in dependencies:
+                dep_id=dep.get("id");dep_row=rows.get(dep_id)
+                if type(dep_id)!=int or dep_id==code or dep_id in dep_ids or dep_row is None or dep.get("mechanics_sha256")!=mechanics_hash(dep_row):
+                    raise ValueError("Tested dependency mechanics mismatch")
+                dep_ids.append(dep_id)
+            min_deps={"NORMAL_SUMMON_SEARCH_V2":1,"FUSION_SPELL_V2":3,"FUSION_NORMAL_BOSS_V2":3,"SYNCHRO_NORMAL_BOSS_V2":2,"XYZ_NORMAL_BOSS_V2":2,"LINK_NORMAL_BOSS_V2":2}
+            if len(dep_ids)!=min_deps.get(scenario,0):raise ValueError("Incomplete tested scenario dependencies")
+            proofs[code]=(scenario,e["mechanics_sha256"],h,",".join(map(str,sorted(dep_ids))) if dep_ids else "-")
+        else:proofs[code]=(scenario,e["mechanics_sha256"],h)
         scripts[f"script/c{code}.lua"]=raw
+    if kind.endswith("V2"):
+        for code,proof in proofs.items():
+            deps=[] if proof[3]=="-" else list(map(int,proof[3].split(",")))
+            for dep in deps:
+                if dep not in proofs and classify(rows[dep],review,overrides)!="eligible_normal":raise ValueError("Unsupported tested dependency")
+            scenario=proof[0];types=[rows[d][4] for d in deps]
+            if scenario=="NORMAL_SUMMON_SEARCH_V2" and types!=[17]:raise ValueError("Search fixture dependency must be Normal")
+            if scenario in ("FUSION_SPELL_V2","FUSION_NORMAL_BOSS_V2"):
+                counterpart="FUSION_NORMAL_BOSS_V2" if scenario=="FUSION_SPELL_V2" else "FUSION_SPELL_V2"
+                partner=[d for d in deps if d in proofs and proofs[d][0]==counterpart]
+                if len(partner)!=1 or sum(t==17 for t in types)!=2:raise ValueError("Fusion proof dependency roles mismatch")
+                other=set(map(int,proofs[partner[0]][3].split(",")))
+                if other!={code,*[d for d in deps if d!=partner[0]]}:raise ValueError("Fusion proof dependencies not reciprocal")
+            if scenario=="SYNCHRO_NORMAL_BOSS_V2":
+                if sorted(types)!=[17,4113] or sum(rows[d][7]&255 for d in deps)!=(rows[code][7]&255):raise ValueError("Synchro fixture material roles mismatch")
+            if scenario=="XYZ_NORMAL_BOSS_V2":
+                if types!=[17,17] or any((rows[d][7]&255)!=(rows[code][7]&255) for d in deps):raise ValueError("Xyz fixture material ranks mismatch")
+            if scenario=="LINK_NORMAL_BOSS_V2" and (types!=[17,17] or (rows[code][7]&255)!=2):raise ValueError("Link fixture material roles mismatch")
     return proofs,scripts
 
 def build(args):
@@ -199,7 +247,7 @@ def build(args):
         ds=conn.execute("SELECT "+",".join(DATAS)+" FROM datas ORDER BY id").fetchall()
         names={r[0]:r for r in conn.execute("SELECT "+",".join(TEXTS)+" FROM texts ORDER BY id")}
     proofs,effect_scripts=validate_proof(getattr(args,"effects_proof",None),{r[0]:r for r in ds},args.stock,review,overrides)
-    profile=TESTED_PROFILE if proofs else PROFILE
+    profile=TESTED_PROFILE_V2 if proofs and any(len(p)==4 for p in proofs.values()) else TESTED_PROFILE if proofs else PROFILE
     helpers.update(effect_scripts)
     count=Counter();allowed=[];en=[]
     for row in ds:
@@ -214,6 +262,8 @@ def build(args):
         raise ValueError("No eligible Normal monsters")
     allowed_names={r[0]:r[1] for r in en}
     if not set(proofs).issubset(allowed_names):raise ValueError("Missing English name on proven card")
+    for proof in proofs.values():
+        if len(proof)==4 and proof[3]!="-" and not set(map(int,proof[3].split(","))).issubset(allowed_names):raise ValueError("Missing eligible tested dependency")
     private_report={"profile":profile,"pins":{"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS},
                     "counts":dict(count),"upstream_review_count":len(review),"upstream_overlay_count":len(overrides),
                     "effect_audit":[effect_audit(code,args.stock,args.domain,review,overrides) for code in args.audit_effect],
@@ -241,7 +291,7 @@ def build(args):
                 try:
                     if p.is_symlink() or not p.is_file() or p.stat().st_size>1024*1024:
                         raise ValueError("Unsafe deck path/size")
-                    data=p.read_text(encoding="utf-8-sig");deck_validate(data,allowed_names)
+                    data=p.read_text(encoding="utf-8-sig");deck_validate(data,allowed_names,{r[0]:r[4] for r in allowed},{k:tuple(map(int,v[3].split(","))) for k,v in proofs.items() if len(v)==4 and v[3]!="-"} )
                     (dest/p.name).write_text(data,encoding="utf-8")
                     private_report["decks_accepted"].append(p.name)
                 except (ValueError,UnicodeError) as e:
@@ -250,7 +300,7 @@ def build(args):
         lines.extend(f"file\t{p}\t{hash_bytes((stage/p).read_bytes())}" for p in sorted(files))
         lines.extend(f"card\t{code}" for code in sorted(allowed_names))
         if proofs:lines.append("proof-report\t"+hash_bytes(args.effects_proof.read_bytes()))
-        lines.extend(f"effect\t{code}\t"+"\t".join(proofs[code])+"\t3,4" for code in sorted(proofs))
+        lines.extend(f"effect\t{code}\t"+"\t".join(proofs[code][:3])+"\t3,4"+("\t"+proofs[code][3] if len(proofs[code])==4 else "") for code in sorted(proofs))
         (stage/"ffa-pack.tsv").write_text("\n".join(lines)+"\n",encoding="utf-8")
         (stage/"PRIVATE_FFA_AUDIT.json").write_text(json.dumps(private_report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         if args.out.exists():raise FileExistsError("Output appeared during build")
