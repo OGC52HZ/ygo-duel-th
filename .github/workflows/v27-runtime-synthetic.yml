@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fe36341a16b5b3441f29ef2583a2f07704223c12
+          ref: fd7f69da3f0e9d1182dd3729a0f996f52f737dc8
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -51,6 +51,7 @@ jobs:
           "$sdk/apksigner" verify --verbose runtime-input/synthetic.apk | tee qa-evidence/synthetic-signature.txt
           "$sdk/zipalign" -c -P 16 4 runtime-input/synthetic.apk
           sha256sum runtime-input/synthetic.apk | tee qa-evidence/synthetic-sha256.txt
+          bash tools/android_control_probe.sh prepare runtime-input/control runtime-input/EDOPro-debug.apk "$RUNNER_TEMP/synthetic.jks" | tee qa-evidence/control-prepare.txt
       - name: Prepare standard free runner KVM and exact Google APIs image
         run: |
           set -euo pipefail
@@ -105,6 +106,7 @@ jobs:
             printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE
             echo 'Emulator booted; NOT physical ARM64'
           } | tee qa-evidence/boot.txt
+          bash tools/android_control_probe.sh runtime runtime-input/control 2>&1 | tee qa-evidence/control-runtime.txt
           python3 -u tools/android_runtime_smoke.py runtime --serial emulator-5554 --api '${{ matrix.api }}' --empty runtime-input/EDOPro-debug.apk --synthetic runtime-input/synthetic.apk 2>&1 | tee qa-evidence/runtime.txt
       - name: Preserve only synthetic test logs (no APKs, no user data)
         uses: actions/upload-artifact@v4
