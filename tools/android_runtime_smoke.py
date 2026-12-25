@@ -109,6 +109,16 @@ class ADB:
                 assert self.shell("run-as",PKG,"test","-f",libdir+"/"+name,check=False).returncode==0, "Actual extracted native file missing: "+name
             print("PASS installed nativeLibraryDir contains required extracted .so including Mono")
 
+    def install_instrumentation(self,apk):
+        result=self.run("install","--no-streaming",str(apk),timeout=180).stdout.decode("utf-8","replace")
+        assert "Success" in result,"Instrumentation APK install failed"
+        print("PASS same-signed synthetic framework instrumentation installed")
+    def instrument(self,mode):
+        out=self.shell("am","instrument","-w","-e","mode",mode,
+                       "io.github.ogc52hz.dmgxqa.instrument/io.github.ogc52hz.dmgxqa.instrument.AssetProbe",
+                       timeout=90).stdout.decode("utf-8","replace")
+        assert "INSTRUMENTATION_RESULT: result=PASS" in out and "INSTRUMENTATION_RESULT: mode="+mode in out, "Instrumentation failed "+mode+": "+out[-1000:]
+        print("PASS framework target-context instrumentation",mode)
     def launch(self):
         self.shell("am","force-stop",PKG)
         # All logs belong to a disposable fresh test emulator.
@@ -189,7 +199,7 @@ class ADB:
         return False
 
 
-def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False):
+def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False, instrumentation=None):
     a=ADB(serial,expect_extracted)
     assert a.text("getprop","sys.boot_completed")=="1", "AVD not booted"
     assert int(a.text("getprop","ro.build.version.sdk"))==api
@@ -258,29 +268,42 @@ def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False
                         f"/data/user/0/{PKG}/files/EDOPro",f"/data/data/{PKG}/files/EDOPro")
         config=work+"/config/qa_fixture.txt"
         script=work+"/script/qa_fixture.txt"
-        assert a.read(config)==CONFIG and a.read(script)==SCRIPT
-        print("PASS first install storage/AssetCopy byte-for-byte and checkpoint=27")
         assert a.native_launch_observed(), "NativeActivity launch attempt not observed"
         print("PASS original NativeActivity launch attempt (NOT gameplay)")
-    
-        a.shell("am","force-stop",PKG)
-        cmd="printf %s " + shlex.quote(SENTINEL.decode()) + " > " + shlex.quote(config)
-        a.shell("run-as",PKG,"sh","-c",cmd)
-        assert a.read(config)==SENTINEL
-        a.launch()
-        assert a.native_launch_observed(), "Warm launch did not reach native activity"
-        assert a.read(config)==SENTINEL, "Warm checkpoint unexpectedly recopied"
-        assert a.read(script)==SCRIPT
-        print("PASS warm checkpoint skips asset recopy")
-    
-        a.shell("am","force-stop",PKG)
-        a.shell("run-as",PKG,"rm","-r",work+"/script")
-        assert not a.exists(script)
-        a.launch()
-        a.wait_file(script)
-        assert a.read(script)==SCRIPT and a.read(config)==CONFIG
-        assert a.read("files/assets_copied").strip()==b"27"
-        print("PASS missing script directory forces repair/recopy with existing checkpoint")
+        if instrumentation:
+            a.install_instrumentation(instrumentation)
+            a.instrument("verify")
+            print("PASS first install storage/AssetCopy byte-for-byte and checkpoint=27")
+            a.instrument("warm_write")
+            a.launch()
+            assert a.native_launch_observed(), "Warm launch did not reach native activity"
+            a.instrument("warm_verify")
+            print("PASS warm checkpoint skips asset recopy")
+            a.instrument("remove_script")
+            a.launch()
+            assert a.native_launch_observed(), "Repair launch did not reach native activity"
+            a.instrument("verify")
+            print("PASS missing script directory forces repair/recopy with existing checkpoint")
+        else:
+            assert a.read(config)==CONFIG and a.read(script)==SCRIPT
+            print("PASS first install storage/AssetCopy byte-for-byte and checkpoint=27")
+            a.shell("am","force-stop",PKG)
+            cmd="printf %s " + shlex.quote(SENTINEL.decode()) + " > " + shlex.quote(config)
+            a.shell("run-as",PKG,"sh","-c",cmd)
+            assert a.read(config)==SENTINEL
+            a.launch()
+            assert a.native_launch_observed(), "Warm launch did not reach native activity"
+            assert a.read(config)==SENTINEL, "Warm checkpoint unexpectedly recopied"
+            assert a.read(script)==SCRIPT
+            print("PASS warm checkpoint skips asset recopy")
+            a.shell("am","force-stop",PKG)
+            a.shell("run-as",PKG,"rm","-r",work+"/script")
+            assert not a.exists(script)
+            a.launch()
+            a.wait_file(script)
+            assert a.read(script)==SCRIPT and a.read(config)==CONFIG
+            assert a.read("files/assets_copied").strip()==b"27"
+            print("PASS missing script directory forces repair/recopy with existing checkpoint")
     except (AssertionError,RuntimeError,subprocess.TimeoutExpired) as e:
         print('FAIL synthetic copy case:',str(e))
         case_errors.append('synthetic-copy')
@@ -309,6 +332,7 @@ def main():
     run.add_argument("--base-sha")
     run.add_argument("--source-revision")
     run.add_argument("--expect-extracted",action="store_true")
+    run.add_argument("--instrumentation",type=pathlib.Path)
     args=p.parse_args()
     global BASE_SHA, PUBLIC_SOURCE
     if args.base_sha:
@@ -319,7 +343,7 @@ def main():
         if args.source_revision:
             assert re.fullmatch(r"[0-9a-f]{40}",args.source_revision)
             PUBLIC_SOURCE=args.source_revision
-        runtime(args.serial,args.api,args.empty,args.synthetic,args.original,args.expect_extracted)
+        runtime(args.serial,args.api,args.empty,args.synthetic,args.original,args.expect_extracted,args.instrumentation)
 
 
 if __name__=="__main__":
