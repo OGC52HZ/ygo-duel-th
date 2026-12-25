@@ -32,15 +32,34 @@ def main():
  (root/"config/user_configs.json").write_text("{}\n")
  (root/"config/system.conf").write_text("noClientUpdates = 1\ncoreLogOutput = 2\nenablesound = 0\nenablemusic = 0\n")
  for file in a.fixture.glob("*.ydk"): (root/"deck"/file.name).write_bytes(file.read_bytes())
- patch(a.client,"gframe/data_handler.cpp",[("configs = std::make_unique<GameConfig>();","configs = std::make_unique<GameConfig>();\n\t// QA-only native null driver, never present in delivered product.\n\tconfigs->driver_type = irr::video::EDT_NULL;")])
- patch(a.client,"gframe/gframe.cpp",[('#include "game.h"','#include "game.h"\n#include "netserver.h"\n#include <thread>\n#include <chrono>\n#include <cstdlib>'),("\tif (!data->configs->noClientUpdates)",'''\t// QA-only entry: actual original DataHandler, Game core setup, NetServer, GenericDuel.
-\tGame host{};
-\tygo::mainGame = &host;
-\thost.PopulateResourcesDirectories();
-\tif(!host.LoadCore()) { std::puts("QA FAIL native core"); return 2; }
-\tif(!ygo::NetServer::StartServer(17911)) { std::puts("QA FAIL server start"); return 3; }
-\tstd::puts("QA READY actual original NetServer"); std::fflush(stdout);
-\tstd::this_thread::sleep_for(std::chrono::seconds(180));
-\tstd::_Exit(0);
-\tif (!data->configs->noClientUpdates)''')])
+ patch(a.client,"gframe/gframe.cpp",[('#include "game.h"','#include "game.h"\n#include "netserver.h"\n#include "game_config.h"\n#include "data_manager.h"\n#include "deck_manager.h"\n#include "replay.h"\n#include <thread>\n#include <chrono>\n#include <cstdio>\n#include <cstdlib>'),("\tshow_changelog = args[LAUNCH_PARAM::CHANGELOG].enabled;",'''	// QA-only bootstrap; original DataManager/DeckManager/Game::SetupDuel/NetServer/GenericDuel, no graphical device.
+	std::setvbuf(stdout,nullptr,_IONBF,0);
+	std::setvbuf(stderr,nullptr,_IONBF,0);
+	ygo::GameConfig config{};
+	ygo::gGameConfig = &config;
+	config.coreLogOutput = ygo::CORE_LOG_TO_FILE;
+	std::puts("QA stage config");
+	ygo::DataManager card_data{};
+	ygo::gDataManager = &card_data;
+	if(!card_data.LoadStrings(EPRO_TEXT("./config/strings.conf")) || !card_data.LoadDB(EPRO_TEXT("./cards.cdb"))) {
+		std::puts("QA FAIL synthetic DB"); return 2;
+	}
+	std::puts("QA stage DataManager");
+	ygo::DeckManager decks{};
+	ygo::gdeckManager = &decks;
+	decks.LoadLFList();
+	ygo::DeckManager::SetDeckFolder(EPRO_TEXT("./deck/"));
+	ygo::Replay::SetReplayFolder(EPRO_TEXT("./replay/"));
+	std::puts("QA stage DeckManager");
+	Game host{};
+	ygo::mainGame = &host;
+	host.PopulateResourcesDirectories();
+	host.ocgcore = Core::Load(ygo::Utils::GetWorkingDirectory());
+	if(!host.ocgcore) { std::puts("QA FAIL native core"); return 2; }
+	std::puts("QA stage native core");
+	if(!ygo::NetServer::StartServer(17911)) { std::puts("QA FAIL server start"); return 3; }
+	std::puts("QA READY actual original NetServer"); std::fflush(stdout);
+	std::this_thread::sleep_for(std::chrono::seconds(180));
+	std::_Exit(0);
+'''+ "\tshow_changelog = args[LAUNCH_PARAM::CHANGELOG].enabled;")])
 if __name__=="__main__":main()

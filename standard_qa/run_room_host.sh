@@ -24,6 +24,20 @@ make -Cbuild -j2 config=release_x64 ygoprodll ocgcoreshared > ../build.log 2>&1 
 find bin -name 'libocgcore.so' -type f -print
 corelib="$(find bin -name 'libocgcore.so' -type f -print -quit)"
 test -n "$corelib"; cp "$corelib" "$root/room/"
-sha256sum bin/x64/release/ygoprodll "$root/room/libocgcore.so" | tee ../native-sha256.log
+sha256sum bin/x64/release/ygoprodll "$root/room/libocgcore.so" | tee ../native-baseline-sha256.log
 cd "$root"
-python3 "$here/room_host_probe.py" --binary "$root/client/bin/x64/release/ygoprodll" --room "$root/room" --fixture "$root/fixture" --mode baseline | tee room-probe.log
+python3 "$here/room_host_probe.py" --binary "$root/client/bin/x64/release/ygoprodll" --room "$root/room" --fixture "$root/fixture" --mode baseline | tee room-baseline.log
+python3 "$here/../tools/patch_surrender_guard.py" client
+python3 "$here/../tools/patch_surrender_guard.py" client
+make -Cclient/build -j2 config=release_x64 ygoprodll > surrender-fixed-build.log 2>&1 || { tail -100 surrender-fixed-build.log; exit 6; }
+sha256sum client/bin/x64/release/ygoprodll room/libocgcore.so | tee native-fixed-sha256.log
+python3 "$here/room_host_probe.py" --binary "$root/client/bin/x64/release/ygoprodll" --room "$root/room" --fixture "$root/fixture" --mode fixed | tee room-fixed.log
+git init windbot
+git -C windbot remote add origin https://github.com/ProjectIgnis/windbot.git
+git -C windbot fetch --depth 1 origin bffe6b62679c8b2fafea8f59740e03a132517da4
+git -C windbot checkout --detach FETCH_HEAD
+test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
+dotnet --version
+dotnet build windbot/net8/WindBot.csproj -c Release -p:PublishAot=false --output "$root/windbot-host-bin" > windbot-build.log 2>&1 || { tail -100 windbot-build.log; exit 7; }
+sha256sum windbot-host-bin/WindBot.dll | tee windbot-sha256.log
+python3 "$here/room_host_windbot.py" --binary "$root/client/bin/x64/release/ygoprodll" --room "$root/room" --fixture "$root/fixture" --windbot-dll "$root/windbot-host-bin/WindBot.dll" --windbot-assets "$root/windbot" | tee room-windbot.log

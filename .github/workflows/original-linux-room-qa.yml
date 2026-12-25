@@ -6,6 +6,7 @@ on:
       - '.github/workflows/original-linux-room-qa.yml'
       - 'standard_qa/room_host_*'
       - 'standard_qa/run_room_host.sh'
+      - 'tools/patch_surrender_guard.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +16,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Build and run isolated pinned room server
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.428'
+      - name: Build and run isolated pinned room server and actual WindBot
         shell: bash
         run: |
           mkdir -p room-host-work
@@ -28,5 +32,6 @@ jobs:
           path: |
             room-host-work/*.log
             room-host-work/room/server-*.log
+            room-host-work/room/windbot.log
           if-no-files-found: warn
           retention-days: 7

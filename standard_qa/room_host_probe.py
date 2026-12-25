@@ -116,8 +116,17 @@ def test_room(fixture,mode,attacker):
   opp=b if active==a else a
   observer.send(1,struct.pack("<i",7))
   t.pump(.35);assert not opp.games(11),"observer advanced active turn"
+  seen_chain={p:len(p.games(16)) for p in (a,b)}
   active.send(1,struct.pack("<i",7))
-  t.until(lambda:opp.games(11),"actual active response progresses next turn")
+  def advance():
+   for peer in (a,b):
+    prompts=peer.games(16)
+    while seen_chain[peer]<len(prompts):
+     prompt=prompts[seen_chain[peer]];seen_chain[peer]+=1
+     assert len(prompt)>3 and prompt[3]==0,"unexpected forced chain on Normal-only fixture"
+     peer.send(1,struct.pack("<i",-1))
+   return bool(opp.games(11))
+  t.until(advance,"actual active response progresses next turn")
   print("PASS observer response rejected, actual native active response progressed another player turn",flush=True)
   late=t.add("QALate");late.send(0x12,join())
   t.until(lambda:late.messages(0x12) and late.messages(0x13) and late.messages(0x15) and late.messages(0xf0),"late observer catchup")
@@ -147,7 +156,7 @@ def main():
     while time.monotonic()<deadline:
      log.seek(0)
      if "QA READY actual original NetServer" in log.read():break
-     if proc.poll() is not None:raise RuntimeError("server exited")
+     if proc.poll() is not None:raise RuntimeError(f"server exited with {proc.returncode}")
      time.sleep(.1)
     else:raise RuntimeError("no server readiness")
     test_room(a.fixture,a.mode,attacker)
