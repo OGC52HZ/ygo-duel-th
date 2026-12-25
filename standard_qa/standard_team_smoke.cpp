@@ -116,13 +116,15 @@ static BattlePrompt battlePrompt(const std::vector<uint8_t>& m){
     Reader r{m.data()+2,m.size()-2};auto n=r.get<uint32_t>();r.skip(n*19);auto a=r.get<uint32_t>();r.skip(a*8);r.get<uint8_t>();bool end=r.get<uint8_t>()!=0;require(!r.n,"battle payload leftover");return {a,end};
 }
 static unsigned physicalIndex(int team,int seat){return team*2+seat;}
+struct HostTrace {std::vector<std::vector<uint8_t>> packets,responses;};
 struct Game {
+    HostTrace* trace{};
     Source source; OCG_Duel d{}; std::array<int,2> size{},active{},lp{8000,8000},swaps{},reset{};
     std::array<Deck,4>& decks; bool relay{};
     int turns=0,current=-1,winner=-2,attacker=-1;std::vector<uint8_t> prompt;
     std::array<bool,4> visited{},summoned{};std::array<std::vector<uint32_t>,2> fieldExpected;
     uint32_t pendingSummon=0;int pendingTeam=-1;bool chosenNormalThisTurn=false,battleEntered=false;
-    Game(const Catalog& c,std::array<Deck,4>& de,int a,int b,bool re,int att):source{&c},size{a,b},active{0,re?0:b-1},decks(de),relay(re),attacker(att){
+    Game(const Catalog& c,std::array<Deck,4>& de,int a,int b,bool re,int att,HostTrace* tr=nullptr):trace(tr),source{&c},size{a,b},active{0,re?0:b-1},decks(de),relay(re),attacker(att){
         OCG_DuelOptions o{};o.seed[0]=1;o.seed[1]=2;o.seed[2]=3;o.seed[3]=4;
         o.flags=DUEL_MODE_MR5|DUEL_PSEUDO_SHUFFLE|(relay?DUEL_RELAY:0);o.team1={8000,5,1};o.team2={8000,5,1};
         o.cardReader=dataReader;o.payload1=&source;o.cardReaderDone=done;o.payload4=&source;
@@ -150,7 +152,7 @@ struct Game {
         Reader batch{data,n};
         while(batch.n){
             auto len=batch.get<uint32_t>();require(len>0&&len<=batch.n,"core frame size");
-            const auto* p=batch.p;Reader r{p,len};auto msg=r.get<uint8_t>();
+            const auto* p=batch.p;if(trace)trace->packets.emplace_back(p,p+len);Reader r{p,len};auto msg=r.get<uint8_t>();
             switch(msg){
                 case MSG_RETRY:throw std::runtime_error("core rejected host response");
                 case MSG_NEW_TURN:{int t=r.get<uint8_t>();require(t==0||t==1,"nonstandard team ID");
@@ -182,6 +184,8 @@ struct Game {
     void checkSharedField(){
         if(attacker>=0)return;for(int t=0;t<2;t++){auto z=zone(d,t,LOCATION_MZONE),want=fieldExpected[t];std::sort(z.begin(),z.end());std::sort(want.begin(),want.end());require(z==want,"team field not persistent across physical-seat hand swap");}
     }
+    void send(const void* data,uint32_t len){if(trace){auto p=static_cast<const uint8_t*>(data);trace->responses.emplace_back(p,p+len);}OCG_DuelSetResponse(d,data,len);}
+    void answer(int32_t v){send(&v,4);}
     bool respond(){
         require(prompt.size()>=2,"missing core prompt");int t=prompt[1];require(t>=0&&t<2,"nonstandard response team");
         switch(prompt[0]){
@@ -192,24 +196,24 @@ struct Game {
             bool summon=attacker<0?!summoned[physicalIndex(t,active[t])]:t==attacker&&!chosenNormalThisTurn;
             if(summon&&p.summonCount&&zone(d,t,LOCATION_MZONE).size()<5){
                 require(belongs(t,active[t],p.summon.front()),"summon option wrong duelist");
-                pendingSummon=p.summon.front();pendingTeam=t;chosenNormalThisTurn=true;intResponse(d,0);return true;
+                pendingSummon=p.summon.front();pendingTeam=t;chosenNormalThisTurn=true;answer(0);return true;
             }
-            if(attacker>=0&&t==attacker&&p.battle&&!battleEntered){battleEntered=true;intResponse(d,6);return true;}
-            require(p.end,"no end command");intResponse(d,7);return true;
+            if(attacker>=0&&t==attacker&&p.battle&&!battleEntered){battleEntered=true;answer(6);return true;}
+            require(p.end,"no end command");answer(7);return true;
         }
         case MSG_SELECT_BATTLECMD:{auto p=battlePrompt(prompt);require(attacker==t,"unexpected battle prompt");
-            if(p.attacks){intResponse(d,1);return true;}require(p.end,"battle cannot end");intResponse(d,3);return true;}
+            if(p.attacks){answer(1);return true;}require(p.end,"battle cannot end");answer(3);return true;}
         case MSG_SELECT_CHAIN:{Reader r{prompt.data()+2,prompt.size()-2};r.get<uint8_t>();bool forced=r.get<uint8_t>();
-            require(!forced,"unexpected forced chain on normal-only fixture");intResponse(d,-1);return true;}
+            require(!forced,"unexpected forced chain on normal-only fixture");answer(-1);return true;}
         case MSG_SELECT_PLACE:{Reader r{prompt.data()+2,prompt.size()-2};auto count=r.get<uint8_t>();auto flags=r.get<uint32_t>();
-            require(count==1,"expected single placement");for(unsigned j=0;j<5;j++)if(!(flags&(1u<<j))){uint8_t resp[3]{static_cast<uint8_t>(t),LOCATION_MZONE,static_cast<uint8_t>(j)};OCG_DuelSetResponse(d,resp,3);return true;}
+            require(count==1,"expected single placement");for(unsigned j=0;j<5;j++)if(!(flags&(1u<<j))){uint8_t resp[3]{static_cast<uint8_t>(t),LOCATION_MZONE,static_cast<uint8_t>(j)};send(resp,3);return true;}
             throw std::runtime_error("no legal own monster zone");}
-        case MSG_SELECT_POSITION:{Reader r{prompt.data()+2,prompt.size()-2};r.get<uint32_t>();auto flags=r.get<uint8_t>();require(flags&POS_FACEUP_ATTACK,"attack position unavailable");intResponse(d,POS_FACEUP_ATTACK);return true;}
+        case MSG_SELECT_POSITION:{Reader r{prompt.data()+2,prompt.size()-2};r.get<uint32_t>();auto flags=r.get<uint8_t>();require(flags&POS_FACEUP_ATTACK,"attack position unavailable");answer(POS_FACEUP_ATTACK);return true;}
         case MSG_SELECT_CARD:{Reader r{prompt.data()+2,prompt.size()-2};r.get<uint8_t>();auto min=r.get<uint32_t>(),max=r.get<uint32_t>(),count=r.get<uint32_t>();require(min<=max&&min<=count&&count<512,"invalid select-card bounds");
             std::vector<int32_t> resp{0,static_cast<int32_t>(min)};for(unsigned i=0;i<count;i++){auto code=r.get<uint32_t>();auto con=r.get<uint8_t>(),loc=r.get<uint8_t>();r.skip(8);
                 if(i<min){require(loc==LOCATION_HAND&&con==t&&belongs(t,active[t],code),"unexpected non-hand selection in normal-only fixture");resp.push_back(static_cast<int32_t>(i));}}
-            require(r.n==0,"select-card payload leftover");OCG_DuelSetResponse(d,resp.data(),static_cast<uint32_t>(resp.size()*4));return true;}
-        case MSG_SELECT_YESNO:intResponse(d,1);return true;
+            require(r.n==0,"select-card payload leftover");send(resp.data(),static_cast<uint32_t>(resp.size()*4));return true;}
+        case MSG_SELECT_YESNO:answer(1);return true;
         default:throw std::runtime_error("unsupported normal fixture prompt "+std::to_string(prompt[0]));
         }
     }
@@ -234,6 +238,7 @@ struct Game {
         }
     }
 };
+#ifndef STANDARD_QA_NO_MAIN
 int main(int argc,char** argv){
     try{
         require(argc==3,"usage: standard_team_smoke private-fixture output-dir");
@@ -250,3 +255,5 @@ int main(int argc,char** argv){
         std::cout<<"PASS standard host suite; NOT original client UI, network, Android, AI, Replay or Spectator\n";return 0;
     }catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}
 }
+
+#endif
