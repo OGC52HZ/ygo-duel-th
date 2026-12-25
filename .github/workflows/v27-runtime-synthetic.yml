@@ -14,14 +14,15 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        api: [35, 36]
+        api: [28, 29, 30, 31, 32, 33, 34, 35, 36]
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9cc0ee0ff1308b9b4a000252be11513b7f802436
+          ref: a0c62af121dacbd0d16695710318cb03d61bf4dc
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -111,7 +112,7 @@ jobs:
           {
             printf 'API='; adb -s emulator-5554 shell getprop ro.build.version.sdk
             printf 'ABI='; adb -s emulator-5554 shell getprop ro.product.cpu.abilist
-            printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE
+            printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE || adb -s emulator-5554 shell getconf PAGE_SIZE || echo unknown
             echo 'Emulator booted; NOT physical ARM64'
           } | tee qa-evidence/boot.txt
           python3 -u tools/android_runtime_smoke.py runtime --serial emulator-5554 --api '${{ matrix.api }}' --empty runtime-input/EDOPro-debug.apk --synthetic runtime-input/synthetic.apk --base-sha c2eabff4ed25e5b4c7cf09bb38c393618728ec451b5d09f9bfa3e6a8da5e202a --source-revision 5243f6a4f3df7319aa13d17eba9c38c5292b778e --expect-extracted --instrumentation runtime-input/instrument/instrument.apk --native-menu runtime-input/native-menu.apk --evidence-dir qa-evidence 2>&1 | tee qa-evidence/runtime.txt
