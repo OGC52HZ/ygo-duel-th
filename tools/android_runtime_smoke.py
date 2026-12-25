@@ -10,6 +10,8 @@ import pathlib
 import re
 import shlex
 import subprocess
+import struct
+import zlib
 import time
 import xml.etree.ElementTree as ET
 import zipfile
@@ -27,7 +29,36 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(base, out, fixture=True, mono_root=False, expect_extracted=False):
+def solid_png(width,height,rgb):
+    """Original inert QA texture: no card art, likeness, game image or audio."""
+    def chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+    row=b"\0"+bytes(rgb)*width
+    return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(row*height,9))+chunk(b"IEND",b"")
+
+
+def native_menu_assets():
+    # Required names identified in pinned public ImageManager::Initial. All
+    # pixels and text are synthetic, with no actual cards, scripts or online URLs.
+    names=("cover","unknown","act","attack","chain","negated","number","lp","lpf","mask",
+           "equip","target","chaintarget","lim","ot","f1","f2","f3","bg",
+           "field2","field-transparent2","field3","field-transparent3","field","field-transparent",
+           "field4","field-transparent4","fieldSP2","field-transparentSP2","fieldSP3",
+           "field-transparentSP3","fieldSP","field-transparentSP","fieldSP4","field-transparentSP4","settings")
+    out={}
+    for i,name in enumerate(names):
+        w,h=(1024,640) if name=="bg" else (177,254) if name in ("cover","unknown") else (320,256) if name=="number" else (254,254) if name=="mask" else (89,128) if name in ("f1","f2","f3") else (128,128)
+        out["textures/"+name+".png"]=solid_png(w,h,(40+(i*7)%90,60+(i*11)%100,80+(i*13)%100))
+    labels={2042:"QA ONLINE (do not open)",1200:"QA LAN",1201:"QA SINGLE",1202:"QA REPLAY",
+            1204:"QA DECK",1210:"QA EXIT",2040:"QA VERSION"}
+    out["config/strings.conf"]="".join("!system %d %s\n"%(i,labels.get(i,"QA STRING "+str(i))) for i in range(1,4001)).encode()
+    out["config/system.conf"]=b'textfont = bundled 12\nnumfont = bundled\nfallbackFonts = "bundled 12"\nenable_music = 0\nenable_sound = 0\ndiscordIntegration = 0\n'
+    out["config/configs.json"]=b'{"repos":[],"urls":[],"servers":[]}\n'
+    out["config/user_configs.json"]=b'{"repos":[],"urls":[],"servers":[]}\n'
+    return out
+
+
+def prepare(base, out, fixture=True, mono_root=False, expect_extracted=False, native_menu=False):
     """Repack the verified code-only APK with only two inert synthetic files."""
     assert sha(base) == BASE_SHA, "Unexpected CI artifact APK"
     with zipfile.ZipFile(base) as src, zipfile.ZipFile(out, "w") as dst:
@@ -47,12 +78,17 @@ def prepare(base, out, fixture=True, mono_root=False, expect_extracted=False):
             dst.writestr(copy(info), src.read(n))
         if fixture:
             # AssetCopy treats filelist entries that occur in index as directories.
-            dst.writestr("assets/index.txt", "config\nscript\n")
-            dst.writestr("assets/filelist.txt", "config\nscript\nconfig/qa_fixture.txt\nscript/qa_fixture.txt\n")
-            dst.writestr("assets/indexu.txt", "")
-            dst.writestr("assets/filelistu.txt", "")
-            dst.writestr("assets/defaults/config/qa_fixture.txt", CONFIG)
-            dst.writestr("assets/defaults/script/qa_fixture.txt", SCRIPT)
+            assets={"config/qa_fixture.txt":CONFIG,"script/qa_fixture.txt":SCRIPT}
+            dirs={"config","script"}
+            if native_menu:
+                assets.update(native_menu_assets())
+                dirs.update(("textures","skin","deck","replay","expansions","fonts"))
+            dst.writestr("assets/index.txt","".join(n+"\n" for n in sorted(dirs)))
+            dst.writestr("assets/filelist.txt","".join(n+"\n" for n in sorted(dirs)+sorted(assets)))
+            dst.writestr("assets/indexu.txt","")
+            dst.writestr("assets/filelistu.txt","")
+            for name,data in assets.items(): dst.writestr("assets/defaults/"+name,data)
+            if native_menu: print("Generated "+str(len(assets))+" synthetic native-UI fixtures; no artwork, card DB, audio or network URLs")
         if mono_root:
             source=[n for n in src.namelist() if n.startswith("assets/assemblies/") and not n.endswith("/")]
             assert len(source)==18 and not any(n.startswith("assemblies/") for n in src.namelist())
@@ -199,7 +235,7 @@ class ADB:
         return False
 
 
-def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False, instrumentation=None):
+def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False, instrumentation=None, native_menu=None, evidence_dir=None):
     a=ADB(serial,expect_extracted)
     assert a.text("getprop","sys.boot_completed")=="1", "AVD not booted"
     assert int(a.text("getprop","ro.build.version.sdk"))==api
@@ -308,6 +344,32 @@ def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False
         print('FAIL synthetic copy case:',str(e))
         case_errors.append('synthetic-copy')
         a.debug_snapshot('synthetic-copy')
+    if native_menu:
+        try:
+            a.shell("am","force-stop",PKG)
+            if "package:"+PKG in a.text("pm","list","packages",PKG).splitlines():
+                assert "Success" in a.run("uninstall",PKG).stdout.decode("utf-8","replace")
+            a.install(native_menu)
+            a.launch()
+            a.wait_file("files/assets_copied")
+            assert a.read("files/assets_copied").strip()==b"27"
+            assert a.native_launch_observed(), "Synthetic menu didn't start native activity"
+            time.sleep(60)
+            assert a.shell("pidof",PKG,check=False).returncode==0, "Synthetic native activity process exited before 60s"
+            activities=a.text("dumpsys","activity","activities")
+            assert any(("topResumedActivity" in l or "mResumedActivity" in l) and PKG in l and "EpNativeActivity" in l for l in activities.splitlines()), "Native activity not top resumed"
+            # The synthetic proof image contains only locally generated textures,
+            # QA labels and licensed code UI. It is not the actual game's artwork.
+            png=a.run("exec-out","screencap","-p").stdout
+            assert png.startswith(b"\x89PNG\r\n\x1a\n") and len(png)>1000
+            if evidence_dir:
+                evidence_dir.mkdir(exist_ok=True,parents=True)
+                (evidence_dir/f"synthetic-native-screen-API{api}.png").write_bytes(png)
+            print("PASS synthetic native activity remains top resumed 60s; screenshot captured, no full-game claim")
+        except (AssertionError,RuntimeError,subprocess.TimeoutExpired) as e:
+            print("FAIL synthetic native-stage case:",str(e))
+            case_errors.append("native-stage")
+            a.debug_snapshot("native-stage")
     if case_errors:
         raise AssertionError('Failed independent synthetic gates: '+','.join(case_errors))
     print("PASS synthetic startup/storage/asset copy/diagnostic gate only; NO release gameplay test")
@@ -323,6 +385,7 @@ def main():
     prep.add_argument("--mono-root",action="store_true")
     prep.add_argument("--base-sha")
     prep.add_argument("--expect-extracted",action="store_true")
+    prep.add_argument("--native-menu-fixture",action="store_true")
     run=s.add_parser("runtime")
     run.add_argument("--serial",required=True)
     run.add_argument("--api",type=int,required=True)
@@ -333,17 +396,19 @@ def main():
     run.add_argument("--source-revision")
     run.add_argument("--expect-extracted",action="store_true")
     run.add_argument("--instrumentation",type=pathlib.Path)
+    run.add_argument("--native-menu",type=pathlib.Path)
+    run.add_argument("--evidence-dir",type=pathlib.Path)
     args=p.parse_args()
     global BASE_SHA, PUBLIC_SOURCE
     if args.base_sha:
         assert re.fullmatch(r"[0-9a-f]{64}",args.base_sha)
         BASE_SHA=args.base_sha
-    if args.mode=="prepare": prepare(args.base,args.out,not args.empty,args.mono_root,args.expect_extracted)
+    if args.mode=="prepare": prepare(args.base,args.out,not args.empty,args.mono_root,args.expect_extracted,args.native_menu_fixture)
     else:
         if args.source_revision:
             assert re.fullmatch(r"[0-9a-f]{40}",args.source_revision)
             PUBLIC_SOURCE=args.source_revision
-        runtime(args.serial,args.api,args.empty,args.synthetic,args.original,args.expect_extracted,args.instrumentation)
+        runtime(args.serial,args.api,args.empty,args.synthetic,args.original,args.expect_extracted,args.instrumentation,args.native_menu,args.evidence_dir)
 
 
 if __name__=="__main__":
