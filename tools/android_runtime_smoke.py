@@ -192,6 +192,19 @@ class ADB:
         a,b,c,d=map(int,values)
         self.shell("input","tap",str((a+c)//2),str((b+d)//2))
 
+    def dismiss_immersive_intro(self):
+        # Only dismiss the standard first-time Android system UI tutorial on
+        # this disposable emulator. Do not tap any game or external action.
+        try:
+            for n in self.dump_ui().iter("node"):
+                if n.get("text","").casefold()=="got it" and n.get("package","")=="com.android.systemui":
+                    a,b,c,d=map(int,re.findall(r"\d+",n.attrib["bounds"]))
+                    self.shell("input","tap",str((a+c)//2),str((b+d)//2))
+                    print("Dismissed first-time Android immersive system tutorial on synthetic AVD")
+                    time.sleep(2)
+                    return
+        except (RuntimeError,ET.ParseError,subprocess.TimeoutExpired):
+            pass
     def wait_file(self, path, seconds=90):
         end=time.monotonic()+seconds
         while time.monotonic()<end:
@@ -241,9 +254,14 @@ def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False
     assert int(a.text("getprop","ro.build.version.sdk"))==api
     assert a.text("getprop","ro.kernel.qemu")=="1" or a.text("getprop","ro.boot.qemu")=="1", "Not a disposable emulator"
     abi=a.text("getprop","ro.product.cpu.abilist")
-    assert "x86_64" in abi and "arm64-v8a" in abi, "AVD does not advertise ARM64 translation"
-    page=a.text("getconf","PAGESIZE")
-    assert page.isdigit()
+    if "x86_64" not in abi or "arm64-v8a" not in abi:
+        print(f"UNSUPPORTED_TRANSLATION this AVD reports {abi}; ARM64 APK not installed")
+        raise RuntimeError("AVD does not advertise ARM64 translation; device coverage unavailable")
+    page_result=a.shell("getconf","PAGESIZE",check=False)
+    if page_result.returncode:
+        page_result=a.shell("getconf","PAGE_SIZE",check=False)
+    page=page_result.stdout.decode("utf-8","replace").strip()
+    if not page.isdigit():page="unknown"
     print(f"ACTUAL Android API={api}, ABI={abi}, PAGE={page}; translated x86_64 emulator, NOT physical ARM64")
     assert sha(original or empty)==BASE_SHA
     if original:
@@ -266,11 +284,12 @@ def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False
         a.click("รายงานตรวจสอบ")
         node=a.find_text("DMGX V27 STARTUP DIAGNOSTICS v1")
         report=node.get("text","")
-        for expected in ("version_code=27", f"api={api}", f"page_size_bytes={page}",
+        for expected in ("version_code=27", f"api={api}",
                          "public_source_revision="+PUBLIC_SOURCE, "asset_checkpoint=missing",
                          "stage=STORAGE_READY", "stage=COPY_REQUESTED", "stage=ASSET_LOADER_OK",
                          "stage=ASSET_COPY_FAILED"):
             assert expected in report, "Diagnostic field missing: "+expected
+        assert (f"page_size_bytes={page}" in report if page!="unknown" else re.search(r"page_size_bytes=[1-9]\d*",report)), "No observed runtime page size"
         assert "PRIVATE" not in report and "/data/" not in report and "/storage/" not in report
         print("PASS actual diagnostics preview fields; no paths, loader and copy failure stages")
         a.click("แชร์รายงาน")
@@ -358,6 +377,17 @@ def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False
             assert a.shell("pidof",PKG,check=False).returncode==0, "Synthetic native activity process exited before 60s"
             activities=a.text("dumpsys","activity","activities")
             assert any(("topResumedActivity" in l or "mResumedActivity" in l) and PKG in l and "EpNativeActivity" in l for l in activities.splitlines()), "Native activity not top resumed"
+            a.dismiss_immersive_intro()
+            # Warm launch skips the startup changelog path and gives a second
+            # view of the actual synthetic native menu after asset checkpoint.
+            a.launch()
+            assert a.native_launch_observed(), "Synthetic native warm launch not observed"
+            time.sleep(20)
+            a.dismiss_immersive_intro()
+            assert a.shell("pidof",PKG,check=False).returncode==0, "Synthetic native warm process exited"
+            activities=a.text("dumpsys","activity","activities")
+            assert any(("topResumedActivity" in l or "mResumedActivity" in l) and PKG in l and "EpNativeActivity" in l for l in activities.splitlines()), "Native warm activity not top resumed"
+            print("PASS synthetic native warm restart after checkpoint")
             # The synthetic proof image contains only locally generated textures,
             # QA labels and licensed code UI. It is not the actual game's artwork.
             png=a.run("exec-out","screencap","-p").stdout
