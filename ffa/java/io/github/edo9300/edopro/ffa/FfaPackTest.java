@@ -37,7 +37,26 @@ public final class FfaPackTest {
             Files.writeString(manifest,m.replace(FfaPack.CORE,"bad"));reject(root);
             Files.writeString(manifest,m+"file\t../outside.lua\t"+"0".repeat(64)+"\n");reject(root);
             Files.writeString(manifest,m+"card\t900000001\n");reject(root);
-            System.out.println("PASS FFA pack pins, checksums, normal-only whitelist, duplicate/traversal rejection");
+            int effect=900000002;long[] mechanics={0,0,2,0,0,0,0,0,3};
+            Path script=root.resolve("script/c"+effect+".lua");Files.writeString(script,"-- synthetic proof fixture");
+            String effectHash=hash(script), mechanical=FfaPack.mechanicsHash(effect,mechanics);
+            String tested=m.replace(FfaPack.PROFILE,FfaPack.TESTED_PROFILE)+"file\tscript/c"+effect+".lua\t"+effectHash+"\ncard\t"+effect+"\nproof-report\t"+"0".repeat(64)+"\neffect\t"+effect+"\tSELF_DRAW_V1\t"+mechanical+"\t"+effectHash+"\t3,4\n";
+            Files.writeString(manifest,tested);
+            FfaPack q=new FfaPack(root.toFile());
+            check(q.permitted(effect,mechanics),"tested exact effect allowed");
+            long[] changed=mechanics.clone();changed[3]=100;
+            check(!q.permitted(effect,changed),"effect mechanics mismatch denied");
+            changed=mechanics.clone();changed[0]=900000001;
+            check(!q.permitted(effect,changed),"effect alias denied");
+            changed=mechanics.clone();changed[8]=257;
+            check(!q.permitted(effect,changed),"effect scope denied");
+            check(!q.permitted(900000003,mechanics),"unproven effect denied");
+            Files.writeString(manifest,tested.replace("3,4","3"));reject(root);
+            Files.writeString(manifest,tested.replace("SELF_DRAW_V1","UNKNOWN"));reject(root);
+            Files.writeString(manifest,tested.replace(effectHash,"0".repeat(64)));reject(root);
+            Files.writeString(manifest,tested.replace(FfaPack.TESTED_PROFILE,FfaPack.PROFILE));reject(root);
+            Files.writeString(manifest,tested.replace("effect\t"+effect,"effect\t900000003"));reject(root);
+            System.out.println("PASS FFA pack pins, checksums, normal/tested exact proof whitelist, duplicate/traversal rejection");
         }finally{try(java.util.stream.Stream<Path> s=Files.walk(root)){for(Path p:(Iterable<Path>)s.sorted(Comparator.reverseOrder())::iterator)Files.delete(p);}}
     }
 }

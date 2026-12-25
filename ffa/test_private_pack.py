@@ -52,6 +52,33 @@ class Tests(unittest.TestCase):
             self.assertTrue(r["overlay_stock_match"])
             self.assertEqual(r["status"],"upstream_rule_or_overlay_deferred")
             self.assertEqual(b.effect_audit(100,"s","d",set(),{})["status"],"requires_scanner_semantic_review_and_live_3_4_seat_test")
+    def test_proof_gate(self):
+        raw=b"-- fixture"
+        rows={100+i:card(100+i,typ=typ) for i,typ in enumerate(b.SCENARIO_TYPES.values())}
+        entries=[{"id":code,"scenario":scenario,"mechanics_sha256":b.mechanics_hash(rows[code]),"stock_sha256":hashlib.sha256(raw).hexdigest(),"seats":[3,4]} for code,scenario in zip(rows,b.SCENARIO_TYPES)]
+        expected=["self-draw","self-modification","global all-player field effect","single-opponent targeted selection","remote seat chained draw/selection"]
+        log=("\n".join(f"PASS actual {name} {n} seats" for n in (3,4) for name in expected)+"\n").encode()
+        report={"kind":"DMGX_FFA_ACTUAL_PROOF_V1","pins":{"core":b.CORE,"domain":b.DOMAIN,"lua":b.LUA,"scripts":b.SCRIPTS},"platform":"LINUX_NATIVE_JNI_HOST","log_sha256":hashlib.sha256(log).hexdigest(),"jni_sha256":"1"*64,"harness_class_sha256":"2"*64,"entries":entries}
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"proof.json"
+            logpath=p.with_name("actual-effects.log");logpath.write_bytes(log)
+            def save():p.write_text(json.dumps(report))
+            save()
+            with patch.object(b,"blob",return_value=raw):
+                proofs,scripts=b.validate_proof(p,rows,"s",set(),{})
+                self.assertEqual(proofs[100][0],"SELF_DRAW_V1");self.assertEqual(scripts["script/c100.lua"],raw)
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",{100},{})
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{100:"x"})
+                with self.assertRaises(ValueError):b.validate_proof(p,{**rows,100:card(100,typ=2,alias=101)},"s",set(),{})
+                changed=list(rows[100]);changed[5]=7
+                with self.assertRaises(ValueError):b.validate_proof(p,{**rows,100:tuple(changed)},"s",set(),{})
+                logpath.write_bytes(b"wrong");
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
+                logpath.write_bytes(log)
+                entries[0]["seats"]=[3];save()
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
+                entries[0]["seats"]=[3,4];entries[0]["stock_sha256"]="0"*64;save()
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
     def test_private_output(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); db=root/"input.cdb"

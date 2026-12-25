@@ -19,6 +19,8 @@ DOMAIN="1e6940f98bc866483bb5dc6dabf7648849ac97e8"
 LUA="75ea9ccbea7c4886f30da147fb67b693b2624c26"
 SCRIPTS="5caccbf54d7d27b5208bef3b7bf49936eafc203c"
 PROFILE="NORMAL_ONLY_V1"
+TESTED_PROFILE="TESTED_EFFECTS_V1"
+SCENARIO_TYPES={"SELF_DRAW_V1":2,"SELF_EQUIP_ATK_V1":262146,"TARGET_OPPONENT_SELECTION_CHAIN_V1":65538,"GLOBAL_ALL_PLAYERS_FIELD_V1":2,"REMOTE_CHAIN_DRAW_V1":4}
 DOMAIN_BASE="packages/duel-server/domain-core"
 RULES="packages/duel-server/src/banlists/multiplayer.ts"
 DATAS=("id","ot","alias","setcode","type","atk","def","level","race","attribute","category")
@@ -126,6 +128,9 @@ def stock_helpers(root):
             if re.fullmatch(r"c\d+[.]lua",path):
                 raise ValueError("Unexpected root card script")
             result["script/"+path]=blob(root,SCRIPTS,path)
+    # Pinned utility.lua explicitly loads this shared helper from the
+    # unofficial directory; preserve the upstream lookup name, not card scripts.
+    result["script/proc_unofficial.lua"]=blob(root,SCRIPTS,"unofficial/proc_unofficial.lua")
     if not {"script/constant.lua","script/utility.lua"}.issubset(result):
         raise ValueError("Pinned helper scripts unavailable")
     return result
@@ -150,6 +155,39 @@ def effect_audit(code, stock_root, domain_root, review, overrides):
     result["status"]="upstream_rule_or_overlay_deferred" if code in review or code in overrides else "requires_scanner_semantic_review_and_live_3_4_seat_test"
     return result
 
+def mechanics_hash(row):
+    return hash_bytes("\t".join(str(x) for x in (row[0],*row[2:10],row[1])).encode("utf-8"))
+
+def validate_proof(path,rows,stock,review,overrides):
+    if path is None:return {},{}
+    report=json.loads(path.read_text(encoding="utf-8"))
+    if report.get("kind")!="DMGX_FFA_ACTUAL_PROOF_V1" or report.get("pins")!={"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS} or report.get("platform")!="LINUX_NATIVE_JNI_HOST" or not re.fullmatch("[0-9a-f]{64}",report.get("log_sha256","")):
+        raise ValueError("Proof report kind/source mismatch")
+    if not all(re.fullmatch("[0-9a-f]{64}",report.get(k,"")) for k in ("jni_sha256","harness_class_sha256")):
+        raise ValueError("Missing native or harness fingerprint")
+    log=path.with_name("actual-effects.log").read_bytes()
+    if hash_bytes(log)!=report["log_sha256"]:raise ValueError("Actual proof log hash mismatch")
+    lines=log.decode("utf-8").splitlines()
+    expected=["self-draw","self-modification","global all-player field effect","single-opponent targeted selection","remote seat chained draw/selection"]
+    if any(lines.count(f"PASS actual {name} {n} seats")!=1 for n in (3,4) for name in expected) or any("FAIL" in l or "Exception" in l for l in lines):
+        raise ValueError("Missing, duplicated or failing actual scenario")
+    entries=report.get("entries")
+    if not isinstance(entries,list) or len(entries)!=len(SCENARIO_TYPES) or {e.get("scenario") for e in entries}!=set(SCENARIO_TYPES):raise ValueError("Incomplete actual host proof entries")
+    proofs={};scripts={}
+    for e in entries:
+        code=e.get("id");scenario=e.get("scenario")
+        row=rows.get(code)
+        if type(code)!=int or code in proofs or not row or row[1] not in (1,2,3) or row[2]!=0 or SCENARIO_TYPES.get(scenario)!=row[4] or code in review or code in overrides:
+            raise ValueError("Unsupported, noncanonical, or upstream-deferred proof card")
+        if e.get("seats")!=[3,4] or e.get("mechanics_sha256")!=mechanics_hash(row):
+            raise ValueError("Proof seat coverage or mechanics mismatch")
+        raw=blob(stock,SCRIPTS,f"official/c{code}.lua")
+        h=hash_bytes(raw)
+        if e.get("stock_sha256")!=h:raise ValueError("Proof stock script mismatch")
+        proofs[code]=(scenario,e["mechanics_sha256"],h)
+        scripts[f"script/c{code}.lua"]=raw
+    return proofs,scripts
+
 def build(args):
     pin(args.stock,SCRIPTS);pin(args.domain,DOMAIN)
     review,overrides=source_policy(args.domain)
@@ -160,22 +198,28 @@ def build(args):
         columns(conn,"datas",DATAS);columns(conn,"texts",TEXTS)
         ds=conn.execute("SELECT "+",".join(DATAS)+" FROM datas ORDER BY id").fetchall()
         names={r[0]:r for r in conn.execute("SELECT "+",".join(TEXTS)+" FROM texts ORDER BY id")}
+    proofs,effect_scripts=validate_proof(getattr(args,"effects_proof",None),{r[0]:r for r in ds},args.stock,review,overrides)
+    profile=TESTED_PROFILE if proofs else PROFILE
+    helpers.update(effect_scripts)
     count=Counter();allowed=[];en=[]
     for row in ds:
-        status=classify(row,review,overrides)
+        status="eligible_tested_effect" if row[0] in proofs else classify(row,review,overrides)
         info=names.get(row[0])
-        if status=="eligible_normal" and (not info or not isinstance(info[1],str) or not info[1].strip()):
+        if status in ("eligible_normal","eligible_tested_effect") and (not info or not isinstance(info[1],str) or not info[1].strip()):
             status="missing_english_name"
         count[status]+=1
-        if status=="eligible_normal":
+        if status in ("eligible_normal","eligible_tested_effect"):
             allowed.append(row);en.append(info)
     if not allowed:
         raise ValueError("No eligible Normal monsters")
     allowed_names={r[0]:r[1] for r in en}
-    private_report={"profile":PROFILE,"pins":{"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS},
+    if not set(proofs).issubset(allowed_names):raise ValueError("Missing English name on proven card")
+    private_report={"profile":profile,"pins":{"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS},
                     "counts":dict(count),"upstream_review_count":len(review),"upstream_overlay_count":len(overrides),
                     "effect_audit":[effect_audit(code,args.stock,args.domain,review,overrides) for code in args.audit_effect],
-                    "decks_accepted":[],"decks_rejected":[],"actual_duel_tested":False}
+                    "decks_accepted":[],"decks_rejected":[],"actual_duel_tested":bool(proofs),
+                    "tested_effect_count":len(proofs),"effect_proofs":{str(k):list(v) for k,v in proofs.items()},
+                    "android_tested":False,"full_card_rules_tested":False}
     args.out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent,prefix=".ffa-private-stage-") as td:
         stage=Path(td)/"ffa-private";stage.mkdir()
@@ -202,14 +246,16 @@ def build(args):
                     private_report["decks_accepted"].append(p.name)
                 except (ValueError,UnicodeError) as e:
                     private_report["decks_rejected"].append({"file":p.name,"reason":str(e)})
-        lines=["DMGX_FFA_PACK_V1",f"core\t{CORE}",f"domain\t{DOMAIN}",f"lua\t{LUA}",f"scripts\t{SCRIPTS}",f"profile\t{PROFILE}"]
+        lines=["DMGX_FFA_PACK_V1",f"core\t{CORE}",f"domain\t{DOMAIN}",f"lua\t{LUA}",f"scripts\t{SCRIPTS}",f"profile\t{profile}"]
         lines.extend(f"file\t{p}\t{hash_bytes((stage/p).read_bytes())}" for p in sorted(files))
         lines.extend(f"card\t{code}" for code in sorted(allowed_names))
+        if proofs:lines.append("proof-report\t"+hash_bytes(args.effects_proof.read_bytes()))
+        lines.extend(f"effect\t{code}\t"+"\t".join(proofs[code])+"\t3,4" for code in sorted(proofs))
         (stage/"ffa-pack.tsv").write_text("\n".join(lines)+"\n",encoding="utf-8")
         (stage/"PRIVATE_FFA_AUDIT.json").write_text(json.dumps(private_report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         if args.out.exists():raise FileExistsError("Output appeared during build")
         stage.rename(args.out)
-    print("Built private Normal-only experimental data pack; no gameplay test claimed")
+    print("Built private experimental data pack; no Android/game-wide test claimed")
     print(json.dumps({"eligible":len(allowed_names),"counts":dict(count)},sort_keys=True))
 
 def main():
@@ -220,6 +266,7 @@ def main():
     p.add_argument("--stock",required=True,type=Path,help="Pinned CardScripts Git checkout")
     p.add_argument("--domain",required=True,type=Path,help="Pinned DuelingDomain Git checkout")
     p.add_argument("--out",required=True,type=Path,help="New private ffa-private folder")
+    p.add_argument("--effects-proof",type=Path,help="Private actual host proof generated by test harness; strict stock hash and mechanics binding")
     p.add_argument("--audit-effect",type=int,action="append",default=[],help="Private source/hash audit only; never enable effect")
     build(p.parse_args())
 

@@ -71,7 +71,7 @@ public final class AndroidCardSource implements NativeFfa.Source {
             }
         }
     }
-    @Override public long[] readCard(int id){long[] d=cards.get(id);return d==null||!pack.permitted(id,d[2],d[0],d[8])?null:Arrays.copyOf(d,8);}
+    @Override public long[] readCard(int id){long[] d=cards.get(id);return d==null||!pack.permitted(id,d)?null:Arrays.copyOf(d,8);}
     @Override public byte[] readScript(String name){
         try{return pack.script(name);}catch(IOException e){throw new IllegalStateException("FFA script verification failed",e);}
     }
@@ -125,9 +125,9 @@ public final class AndroidCardSource implements NativeFfa.Source {
         Map<String,Integer> copies=new HashMap<>();
         for(List<Integer> list:Arrays.asList(main,extra,side))for(int id:list){
             long[] d=cards.get(id);if(d==null)throw new IOException("ไม่พบการ์ด "+id);
-            if(!pack.permitted(id,d[2],d[0],d[8]))throw new IOException("การ์ดไม่รองรับใน FFA ทดลอง (Normal-only): "+name(id));
+            if(!pack.permitted(id,d))throw new IOException("การ์ดไม่รองรับใน FFA ทดลอง: "+name(id));
             long type=d[2];boolean extraType=(type&(0x40L|0x2000L|0x800000L|0x4000000L))!=0;
-            if((type&0x4000L)!=0 || (d[8]&3)==0)throw new IOException("รุ่นทดลองรองรับเฉพาะการ์ด OCG/TCG ที่ไม่ใช่ Token: "+name(id));
+            if((type&0x4000L)!=0 || (d[8]&3)==0)throw new IOException("รุ่นทดลองรองรับเฉพาะการ์ด OCG/TCG ที่ตรวจแล้ว ที่ไม่ใช่ Token: "+name(id));
             if((list==main&&extraType)||(list==extra&&!extraType))throw new IOException("การ์ดอยู่ผิดเด็ค: "+name(id));
             int canonical=d[0]>0?(int)d[0]:id;String key=name(canonical).toLowerCase(Locale.ROOT);
             int n=copies.getOrDefault(key,0)+1;copies.put(key,n);

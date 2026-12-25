@@ -7,7 +7,7 @@ import java.nio.file.Files;
 import java.security.*;
 import java.util.*;
 
-/** Read-only compatibility contract. Experimental v1 rejects all non-normal or Pendulum cards. */
+/** Read-only compatibility contract. Normal-only baseline or narrowly proven stock-effect profile; unsupported cards fail closed. */
 public final class FfaPack {
     public static final String HEADER="DMGX_FFA_PACK_V1";
     public static final String CORE="efc21aa433b88cd35b7c37db4072a35c58d9d435";
@@ -15,6 +15,10 @@ public final class FfaPack {
     public static final String LUA="75ea9ccbea7c4886f30da147fb67b693b2624c26";
     public static final String SCRIPTS="5caccbf54d7d27b5208bef3b7bf49936eafc203c";
     public static final String PROFILE="NORMAL_ONLY_V1";
+    public static final String TESTED_PROFILE="TESTED_EFFECTS_V1";
+    public final String profile;
+    private final Map<Integer,String[]> effects=new TreeMap<>();
+    private String proofReportHash;
     private final File root;
     private final Map<String,String> hashes=new TreeMap<>();
     private final Set<Integer> cardIds=new TreeSet<>();
@@ -34,19 +38,37 @@ public final class FfaPack {
         byte[] manifest=bounded(file("ffa-pack.tsv"),4L*1024*1024);
         fingerprint=digest().digest(manifest);
         List<String> lines=Arrays.asList(new String(manifest,StandardCharsets.UTF_8).split("\\r?\\n"));
-        List<String> prefix=Arrays.asList(HEADER,"core\t"+CORE,"domain\t"+DOMAIN,"lua\t"+LUA,"scripts\t"+SCRIPTS,"profile\t"+PROFILE);
-        if(lines.size()<prefix.size()||!lines.subList(0,prefix.size()).equals(prefix))throw new IOException("FFA pack version or profile mismatch");
-        for(int i=prefix.size();i<lines.size();i++){
+        List<String> prefix=Arrays.asList(HEADER,"core\t"+CORE,"domain\t"+DOMAIN,"lua\t"+LUA,"scripts\t"+SCRIPTS);
+        if(lines.size()<=prefix.size()||!lines.subList(0,prefix.size()).equals(prefix))throw new IOException("FFA pack version mismatch");
+        if(lines.get(prefix.size()).equals("profile\t"+PROFILE))profile=PROFILE;
+        else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE))profile=TESTED_PROFILE;
+        else throw new IOException("FFA pack profile mismatch");
+        for(int i=prefix.size()+1;i<lines.size();i++){
             String[] p=lines.get(i).split("\\t",-1);
             if(p.length==3&&p[0].equals("file")&&p[2].matches("[0-9a-f]{64}")&&
                 (p[1].equals("cards.cdb")||p[1].equals("config/languages/Thai/cardsTH.cdb")||p[1].matches("script/[A-Za-z0-9_+.-]+[.]lua"))){
                 if(hashes.putIfAbsent(p[1],p[2])!=null)throw new IOException("Duplicate file");
             }else if(p.length==2&&p[0].equals("card")&&p[1].matches("[1-9][0-9]{0,9}")){
                 try{if(!cardIds.add(Integer.parseInt(p[1])))throw new IOException("Duplicate ID");}catch(NumberFormatException e){throw new IOException("Invalid ID",e);}
+            }else if(p.length==2&&p[0].equals("proof-report")&&profile.equals(TESTED_PROFILE)&&p[1].matches("[0-9a-f]{64}")){
+                if(proofReportHash!=null)throw new IOException("Duplicate proof report");proofReportHash=p[1];
+            }else if(p.length==6&&p[0].equals("effect")&&profile.equals(TESTED_PROFILE)&&p[1].matches("[1-9][0-9]{0,9}")&&scenarioType(p[2])>0&&p[3].matches("[0-9a-f]{64}")&&p[4].matches("[0-9a-f]{64}")&&p[5].equals("3,4")){
+                try{if(effects.putIfAbsent(Integer.parseInt(p[1]),new String[]{p[2],p[3],p[4]})!=null)throw new IOException("Duplicate proof");}catch(NumberFormatException e){throw new IOException("Invalid proof ID",e);}
             }else throw new IOException("Unknown manifest row");
         }
         if(!hashes.containsKey("cards.cdb")||!hashes.containsKey("script/constant.lua")||!hashes.containsKey("script/utility.lua")||cardIds.isEmpty())throw new IOException("Incomplete pack");
-        for(String p:hashes.keySet())verify(p);
+        if(profile.equals(TESTED_PROFILE)&&(effects.isEmpty()||proofReportHash==null))throw new IOException("Tested profile requires proofs");
+        for(Map.Entry<Integer,String[]> e:effects.entrySet()){
+            if(!cardIds.contains(e.getKey())||!e.getValue()[2].equals(hashes.get("script/c"+e.getKey()+".lua")))
+                throw new IOException("Missing effect script hash or card proof");
+        }
+        for(String p:hashes.keySet()){
+            if(p.matches("script/c[0-9]+[.]lua")){
+                try{int id=Integer.parseInt(p.substring(8,p.length()-4));if(!effects.containsKey(id))throw new IOException("Unproven effect script");}
+                catch(NumberFormatException e){throw new IOException("Invalid effect script ID",e);}
+            }
+            verify(p);
+        }
     }
     public File file(String path)throws IOException{
         File f=new File(root,path).getCanonicalFile();
@@ -57,7 +79,29 @@ public final class FfaPack {
     public boolean permitted(int id,long type,long alias,long scope){
         // Canonical OCG/TCG Normal monsters (including Normal Tuners) only.
         // Do not silently resolve aliases or accept hidden/custom-only rows.
-        return cardIds.contains(id)&&alias==0&&(scope==1L||scope==2L||scope==3L)&&(type==0x11L||type==0x1011L);
+        return cardIds.contains(id)&&!effects.containsKey(id)&&alias==0&&(scope==1L||scope==2L||scope==3L)&&(type==0x11L||type==0x1011L);
+    }
+    private static long scenarioType(String scenario){
+        switch(scenario){
+            case "SELF_DRAW_V1":case "GLOBAL_ALL_PLAYERS_FIELD_V1":return 2;
+            case "SELF_EQUIP_ATK_V1":return 262146;
+            case "TARGET_OPPONENT_SELECTION_CHAIN_V1":return 65538;
+            case "REMOTE_CHAIN_DRAW_V1":return 4;
+            default:return 0;
+        }
+    }
+    public static String mechanicsHash(int id,long[] data){
+        if(data==null||data.length!=9)throw new IllegalArgumentException("card mechanics row");
+        StringBuilder row=new StringBuilder(Integer.toString(id));
+        for(long x:data)row.append('\t').append(x);
+        return hex(digest().digest(row.toString().getBytes(StandardCharsets.UTF_8)));
+    }
+    public boolean permitted(int id,long[] data){
+        if(data==null||data.length!=9)return false;
+        if(permitted(id,data[2],data[0],data[8]))return true;
+        if(!profile.equals(TESTED_PROFILE)||data[0]!=0||!(data[8]==1||data[8]==2||data[8]==3))return false;
+        String[] proof=effects.get(id);
+        return proof!=null&&scenarioType(proof[0])==data[2]&&proof[1].equals(mechanicsHash(id,data));
     }
     public File verify(String path)throws IOException{
         String expected=hashes.get(path);

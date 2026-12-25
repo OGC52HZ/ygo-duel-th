@@ -20,7 +20,7 @@ new="""\tpublic void next() {
         if (!ffaPack.isFile()) { launchOriginalV27(); return; }
         new android.app.AlertDialog.Builder(this)
             .setTitle("DMGX DUEL V27")
-            .setItems(new String[]{"EDOPro ปกติ", "FFA 3/4 คน — ทดลอง Normal-only"}, (dialog, selected) -> {
+            .setItems(new String[]{"EDOPro ปกติ", "FFA 3/4 คน — ทดลอง (การ์ดที่ตรวจแล้ว)"}, (dialog, selected) -> {
                 if (selected == 0) launchOriginalV27();
                 else startActivityForResult(new Intent(this, io.github.edo9300.edopro.ffa.FfaRoomActivity.class), 84);
             })
