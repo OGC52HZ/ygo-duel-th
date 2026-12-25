@@ -71,3 +71,29 @@ m=manifest.read_text(encoding="utf-8")
 old='\t<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n'
 if m.count(old)!=1: raise RuntimeError("permission manifest changed")
 manifest.write_text(m.replace(old,""),encoding="utf-8")
+
+# Dependency manifests can re-introduce READ_EXTERNAL_STORAGE. Use manifest
+# merger remove markers rather than merely deleting the main manifest entry.
+m=manifest.read_text(encoding="utf-8")
+needle='\t<uses-permission android:name="android.permission.INTERNET" />'
+assert m.count(needle)==1
+remove_markers='\n'.join(
+    '\t<uses-permission android:name="'+permission+'" tools:node="remove" />'
+    for permission in ('android.permission.READ_EXTERNAL_STORAGE',
+                       'android.permission.WRITE_EXTERNAL_STORAGE',
+                       'android.permission.MANAGE_EXTERNAL_STORAGE')
+)
+m=m.replace(needle,needle+'\n'+remove_markers,1)
+m=m.replace('\t\tandroid:preserveLegacyExternalStorage="true"\n','').replace('\t\tandroid:requestLegacyExternalStorage ="true"\n','')
+manifest.write_text(m,encoding="utf-8")
+# App cannot request broad storage permissions at startup or later.
+s=p.read_text(encoding="utf-8")
+old='new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}'
+assert s.count(old)==1
+p.write_text(s.replace(old,'new String[]{}',1),encoding="utf-8")
+# Set product display label while preserving rootProject.name and APK path.
+gradle=root/"build.gradle"
+g=gradle.read_text(encoding="utf-8")
+old='manifestPlaceholders = [project: project.name]'
+assert g.count(old)==1
+gradle.write_text(g.replace(old,'manifestPlaceholders = [project: "DMGX DUEL V27"]',1),encoding="utf-8")
