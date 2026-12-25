@@ -1,0 +1,123 @@
+name: V27 synthetic native Thai font and three-theme QA (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-thai-theme-synthetic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  translated-android-thai-theme:
+    # Public repository, standard free x86_64 runner only; no private input.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        api: [36]
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1a24405d64555126d923cd6eab295e4831f81a77
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download exact public code-only extraction-fixed V27 CI artifact (not private APK)
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51806155830
+          name: V27-asset-repair-code-only-NOT-PLAYABLE
+          path: runtime-input
+      - name: Generate and sign authored Thai and synthetic theme fixture
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-pil
+          /usr/bin/python3 -c 'import PIL; print(PIL.__version__)'
+          sha256sum runtime-input/EDOPro-debug.apk | tee qa-evidence/base-sha256.txt
+          /usr/bin/python3 tools/android_thai_theme_qa.py prepare runtime-input/EDOPro-debug.apk --out runtime-input | tee qa-evidence/prepare.txt
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          test -x "$sdk/zipalign" || (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0" || test -x "$sdk/zipalign")
+          "$sdk/zipalign" -f -P 16 4 runtime-input/fixture-unsigned.apk runtime-input/fixture-aligned.apk
+          keytool -genkeypair -keyalg RSA -keysize 2048 -validity 30 -alias synthetic-ci -keystore "$RUNNER_TEMP/synthetic.jks" -storepass synthetic-test-only -keypass synthetic-test-only -dname "CN=Disposable synthetic QA" >/dev/null
+          "$sdk/apksigner" sign --ks "$RUNNER_TEMP/synthetic.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out runtime-input/fixture.apk runtime-input/fixture-aligned.apk
+          "$sdk/apksigner" verify --verbose runtime-input/fixture.apk | tee qa-evidence/fixture-signature.txt
+          "$sdk/zipalign" -c -P 16 4 runtime-input/fixture.apk
+          "$sdk/aapt" dump xmltree runtime-input/fixture.apk AndroidManifest.xml | grep -E 'extractNativeLibs.*(0xffffffff|true)' | tee qa-evidence/fixture-extraction.txt
+          sha256sum runtime-input/fixture.apk | tee qa-evidence/fixture-sha256.txt
+          bash tools/android_thai_theme_instrumentation.sh runtime-input/instrument "$RUNNER_TEMP/synthetic.jks" | tee qa-evidence/instrument-prepare.txt
+      - name: Prepare standard free runner KVM and exact Google APIs image
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          # Documented standard-runner setup: GitHub's 2024 Android virtualization changelog.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          set +e
+          yes | "$sdk/sdkmanager" --install "platform-tools" "emulator" "$image" > "$RUNNER_TEMP/sdk-install.log" 2>&1
+          install_result=$?
+          set -e
+          if [ ! -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/google_apis/x86_64" ]; then
+            tail -25 "$RUNNER_TEMP/sdk-install.log" | tee qa-evidence/image-unavailable.txt
+            exit 1
+          fi
+          "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-evidence/kvm.txt
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/dmgx-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$sdk/avdmanager" create avd --force --name DMGX_SYNTHETIC_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.avd"
+          test -f "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee qa-evidence/avd.txt
+          grep -Fx DMGX_SYNTHETIC_QA qa-evidence/avd.txt
+          echo "SDK image present, install pipeline status=$install_result" | tee qa-evidence/image.txt
+      - name: Boot disposable translated emulator and render actual native Thai and themes
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          command -v adb
+          emu="$ANDROID_HOME/emulator/emulator"
+          "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$emu_pid"
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size 1280x720
+          adb -s emulator-5554 shell wm density 160
+          adb -s emulator-5554 shell wm size
+          adb -s emulator-5554 shell wm density
+          {
+            printf 'API='; adb -s emulator-5554 shell getprop ro.build.version.sdk
+            printf 'ABI='; adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+            printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE || adb -s emulator-5554 shell getconf PAGE_SIZE || echo unknown
+            echo 'Emulator booted; NOT physical ARM64'
+          } | tee qa-evidence/boot.txt
+          /usr/bin/python3 -u tools/android_thai_theme_qa.py run --serial emulator-5554 --api '${{ matrix.api }}' --apk runtime-input/fixture.apk --instrument runtime-input/instrument/instrument.apk --out qa-evidence 2>&1 | tee qa-evidence/thai-theme-runtime.txt
+      - name: Preserve only synthetic test logs (no APKs, no user data)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: V27-synthetic-native-Thai-theme-Android-API${{ matrix.api }}-NOT-FULL-APK
+          path: qa-evidence/
+          retention-days: 1
+          if-no-files-found: warn
