@@ -61,7 +61,7 @@ class ADB:
     def run(self, *args, check=True, timeout=90):
         r = subprocess.run(self.prefix + list(args), capture_output=True, timeout=timeout)
         if check and r.returncode:
-            raise RuntimeError("ADB command failed: " + args[0] + " / exit " + str(r.returncode))
+            raise RuntimeError("ADB command failed: " + args[0] + " / exit " + str(r.returncode) + " / " + (r.stderr or r.stdout).decode("utf-8","replace")[:240])
         return r
 
     def shell(self, *args, check=True, timeout=90):
@@ -152,7 +152,7 @@ def runtime(serial, api, empty, synthetic):
     assert sha(empty)==BASE_SHA
     # Require fresh state. Never uninstall anything except the disposable fixture
     # package that this test itself installs.
-    assert "package:" not in a.text("pm","path",PKG), "Test package already installed"
+    assert "package:"+PKG not in a.text("pm","list","packages",PKG).splitlines(), "Test package already installed"
     a.install(empty)
     a.launch()
     a.find_text("เตรียมข้อมูลเกมไม่สำเร็จ")
