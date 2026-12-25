@@ -18,6 +18,7 @@ public final class FfaPack {
     public static final String TESTED_PROFILE="TESTED_EFFECTS_V1";
     public static final String TESTED_PROFILE_V2="TESTED_EFFECTS_V2";
     public static final String TESTED_PROFILE_V3="TESTED_EFFECTS_V3";
+    public static final String TESTED_PROFILE_V4="TESTED_EFFECTS_V4";
     public final String profile;
     private final Map<Integer,String[]> effects=new TreeMap<>();
     private final Map<Integer,int[]> requiredCards=new TreeMap<>();
@@ -47,6 +48,7 @@ public final class FfaPack {
         else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE))profile=TESTED_PROFILE;
         else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE_V2))profile=TESTED_PROFILE_V2;
         else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE_V3))profile=TESTED_PROFILE_V3;
+        else if(lines.get(prefix.size()).equals("profile\t"+TESTED_PROFILE_V4))profile=TESTED_PROFILE_V4;
         else throw new IOException("FFA pack profile mismatch");
         for(int i=prefix.size()+1;i<lines.size();i++){
             String[] p=lines.get(i).split("\\t",-1);
@@ -57,7 +59,7 @@ public final class FfaPack {
                 try{if(!cardIds.add(Integer.parseInt(p[1])))throw new IOException("Duplicate ID");}catch(NumberFormatException e){throw new IOException("Invalid ID",e);}
             }else if(p.length==2&&p[0].equals("proof-report")&&tested()&&p[1].matches("[0-9a-f]{64}")){
                 if(proofReportHash!=null)throw new IOException("Duplicate proof report");proofReportHash=p[1];
-            }else if((p.length==6&&profile.equals(TESTED_PROFILE)||p.length==7&&dependentProfile())&&p[0].equals("effect")&&p[1].matches("[1-9][0-9]{0,9}")&&scenarioType(p[2])>0&&(profile.equals(TESTED_PROFILE_V3)||profile.equals(TESTED_PROFILE_V2)&&!p[2].endsWith("_V3")||p[2].endsWith("_V1"))&&p[3].matches("[0-9a-f]{64}")&&p[4].matches("[0-9a-f]{64}")&&p[5].equals("3,4")){
+            }else if((p.length==6&&profile.equals(TESTED_PROFILE)||p.length==7&&dependentProfile())&&p[0].equals("effect")&&p[1].matches("[1-9][0-9]{0,9}")&&scenarioType(p[2])>0&&(profile.equals(TESTED_PROFILE_V4)||profile.equals(TESTED_PROFILE_V3)&&!p[2].endsWith("_V4")||profile.equals(TESTED_PROFILE_V2)&&!p[2].endsWith("_V3")&&!p[2].endsWith("_V4")||p[2].endsWith("_V1"))&&p[3].matches("[0-9a-f]{64}")&&p[4].matches("[0-9a-f]{64}")&&p[5].equals("3,4")){
                 try{
                     int id=Integer.parseInt(p[1]);
                     if(effects.putIfAbsent(id,new String[]{p[2],p[3],p[4]})!=null)throw new IOException("Duplicate proof");
@@ -101,11 +103,11 @@ public final class FfaPack {
         // Do not silently resolve aliases or accept hidden/custom-only rows.
         return cardIds.contains(id)&&!effects.containsKey(id)&&alias==0&&(scope==1L||scope==2L||scope==3L)&&(type==0x11L||type==0x1011L);
     }
-    private boolean dependentProfile(){return profile.equals(TESTED_PROFILE_V2)||profile.equals(TESTED_PROFILE_V3);}
+    private boolean dependentProfile(){return profile.equals(TESTED_PROFILE_V2)||profile.equals(TESTED_PROFILE_V3)||profile.equals(TESTED_PROFILE_V4);}
     private boolean tested(){return profile.equals(TESTED_PROFILE)||dependentProfile();}
     public int[] required(int id){int[] d=requiredCards.get(id);return d==null?new int[0]:d.clone();}
     private static int dependencyCount(String scenario){
-        switch(scenario){case "NORMAL_SUMMON_SEARCH_V2":return 1;case "FUSION_SPELL_V2":case "FUSION_NORMAL_BOSS_V2":return 3;case "SYNCHRO_NORMAL_BOSS_V2":case "XYZ_NORMAL_BOSS_V2":case "LINK_NORMAL_BOSS_V2":return 2;default:return 0;}
+        switch(scenario){case "NORMAL_SUMMON_SEARCH_V2":case "ATK_GRAVE_SEARCH_V4":case "DEF_GRAVE_SEARCH_V4":case "WARRIOR_DECK_SEARCH_V4":case "BATTLE_RECRUIT_V4":case "DISCARD_GY_RECOVERY_V4":case "WARRIOR_GY_RECOVERY_V4":return 1;case "FUSION_SPELL_V2":case "FUSION_NORMAL_BOSS_V2":return 3;case "SYNCHRO_NORMAL_BOSS_V2":case "XYZ_NORMAL_BOSS_V2":case "LINK_NORMAL_BOSS_V2":return 2;default:return 0;}
     }
     private static long scenarioType(String scenario){
         switch(scenario){
@@ -128,6 +130,13 @@ public final class FfaPack {
             case "ALL_SEAT_CONTINUOUS_BATTLE_V3":return 131076;
             case "DISCARD_REMOTE_NEGATE_V3":return 1048580;
             case "TEMP_CONTROL_RETURN_V3":return 2;
+            case "POSITION_AND_TRIBUTE_CONTROL_V4":return 65538;
+            case "CONTINUOUS_LINK_REVIVAL_V4":return 131076;
+            case "ATK_GRAVE_SEARCH_V4":case "DEF_GRAVE_SEARCH_V4":case "DRAGON_TARGET_PROTECTION_V4":case "BATTLE_RECRUIT_V4":return 33;
+            case "WARRIOR_DECK_SEARCH_V4":case "ADDITIONAL_NORMAL_LIMIT_V4":case "GLOBAL_ST_DESTROY_V4":case "GLOBAL_ST_RETURN_V4":case "GLOBAL_STAT_SWAP_V4":case "DISCARD_GY_RECOVERY_V4":case "WARRIOR_GY_RECOVERY_V4":return 2;
+            case "BATTLE_DAMAGE_PROTECTION_V4":case "ATTACKER_TARGET_DESTROY_V4":case "GLOBAL_SUMMON_DESTROY_V4":case "SUMMON_DESTROY_BANISH_V4":case "SUMMON_TARGET_DESTROY_V4":return 4;
+            case "ATTACK_NEGATE_END_V4":return 1048580;
+            case "CROSS_OPPONENT_MULTI_BOUNCE_V4":return 2097185;
             default:return 0;
         }
     }

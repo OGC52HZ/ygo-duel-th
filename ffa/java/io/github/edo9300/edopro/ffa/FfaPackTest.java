@@ -80,7 +80,15 @@ public final class FfaPackTest {
             Files.writeString(manifest,v3.replace(FfaPack.TESTED_PROFILE_V3,FfaPack.TESTED_PROFILE_V2));reject(root);
             Files.writeString(manifest,v3.replace("REMOTE_CHAIN_BOUNCE_V3","ONE_OPPONENT_DIAGNOSTIC_V3"));reject(root);
             Files.writeString(manifest,v3.replace("3,4\t-","3,4\t900000001"));reject(root);
-            System.out.println("PASS FFA pack pins, checksums, V1/V2/V3 exact proof whitelist and material dependency rejection");
+            int v4id=900000006;long[] v4meta={0,0,33,1000,500,3,1,1,3};
+            Path v4script=root.resolve("script/c"+v4id+".lua");Files.writeString(v4script,"-- synthetic search fixture");
+            String v4=m.replace(FfaPack.PROFILE,FfaPack.TESTED_PROFILE_V4)+"proof-report\t"+"0".repeat(64)+"\nfile\tscript/c"+v4id+".lua\t"+hash(v4script)+"\ncard\t"+v4id+"\neffect\t"+v4id+"\tATK_GRAVE_SEARCH_V4\t"+FfaPack.mechanicsHash(v4id,v4meta)+"\t"+hash(v4script)+"\t3,4\t900000001\n";
+            Files.writeString(manifest,v4);FfaPack vvv=new FfaPack(root.toFile());
+            check(vvv.permitted(v4id,v4meta)&&Arrays.equals(vvv.required(v4id),new int[]{900000001}),"V4 proof/dependency denied");
+            Files.writeString(manifest,v4.replace(FfaPack.TESTED_PROFILE_V4,FfaPack.TESTED_PROFILE_V3));reject(root);
+            Files.writeString(manifest,v4.replace("3,4\t900000001","3,4\t-"));reject(root);
+            Files.writeString(manifest,v4.replace("ATK_GRAVE_SEARCH_V4","ONE_OPPONENT_DIAGNOSTIC_V4"));reject(root);
+            System.out.println("PASS FFA pack pins, checksums, V1/V2/V3/V4 exact proof whitelist and material dependency rejection");
         }finally{try(java.util.stream.Stream<Path> s=Files.walk(root)){for(Path p:(Iterable<Path>)s.sorted(Comparator.reverseOrder())::iterator)Files.delete(p);}}
     }
 }

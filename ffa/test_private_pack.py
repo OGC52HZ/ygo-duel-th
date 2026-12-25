@@ -119,6 +119,25 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",{117},{})
                 entries[-1]["scenario"]="ONE_OPPONENT_DIAGNOSTIC_V3";p.write_text(json.dumps(report3))
                 with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
+        # V4 retains exact V3 proof and adds twenty evidence-bound scenario IDs.
+        entries[-1]["scenario"]=list(b.V3_ADDITIONAL_TYPES)[-1]
+        rows[205]=card(205);r=list(rows[205]);r[5]=1000;r[6]=1000;r[8]=1;r[9]=32;rows[205]=tuple(r)
+        dep_scenarios={"ATK_GRAVE_SEARCH_V4","DEF_GRAVE_SEARCH_V4","WARRIOR_DECK_SEARCH_V4","BATTLE_RECRUIT_V4","DISCARD_GY_RECOVERY_V4","WARRIOR_GY_RECOVERY_V4"}
+        for i,(sc,typ) in enumerate(b.V4_ADDITIONAL_TYPES.items(),127):
+            rows[i]=card(i,typ=typ)
+            entries.append({"id":i,"scenario":sc,"mechanics_sha256":b.mechanics_hash(rows[i]),"stock_sha256":hashlib.sha256(raw).hexdigest(),"seats":[3,4],"dependencies":[{"id":205,"mechanics_sha256":b.mechanics_hash(rows[205])}] if sc in dep_scenarios else []})
+        log4=("\n".join(f"PASS actual {name} {n} seats" for n in (3,4) for name in b.V4_MARKERS)+"\n").encode()
+        roles=["search_target1","search_target2","dragon","attacker","recruit_target","global","mst","draw","moon"]
+        ctx=[{"role":role,"id":205,"mechanics_sha256":b.mechanics_hash(rows[205])} for role in roles]
+        report4={**report,"kind":"DMGX_FFA_ACTUAL_PROOF_V4","entries":entries,"log_sha256":hashlib.sha256(log4).hexdigest(),"fixture_context":ctx}
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"proof.json";p.with_name("actual-effects.log").write_bytes(log4);p.write_text(json.dumps(report4))
+            with patch.object(b,"blob",return_value=raw):
+                proofs,scripts=b.validate_proof(p,rows,"s",set(),{})
+                self.assertEqual(len(proofs),47)
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",{127},{})
+                ctx[0]["mechanics_sha256"]="0"*64;p.write_text(json.dumps(report4))
+                with self.assertRaises(ValueError):b.validate_proof(p,rows,"s",set(),{})
         main={i:f"normal {i}" for i in range(300,341)}
         extra=500;allowed={**main,extra:"extra fixture"}
         types={**{i:17 for i in main},extra:8193}

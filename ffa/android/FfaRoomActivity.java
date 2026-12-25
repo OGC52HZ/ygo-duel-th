@@ -117,7 +117,7 @@ public final class FfaRoomActivity extends Activity {
     private void showSetup(){
         screen("DM + GX DUEL • Free-for-All 2D",true);
         root.addView(text("ดวลเครื่องเดียว หรือ Host/Join ผ่านเครือข่ายโดยตรง • 8,000 LP แยกฝ่าย • MR2020",14,INK));
-        root.addView(text("รุ่นทดลอง: เฉพาะการ์ดที่ผ่านการตรวจ ไม่รองรับ AI, Replay, Spectator หรือ NAT relay; เจ้าห้องเลือกเด็คให้ทุกที่นั่ง",12,GOLD));
+        root.addView(text("รุ่นทดลอง: เฉพาะการ์ดที่ผ่านการตรวจ ไม่รองรับ AI, Replay, Spectator หรือ NAT relay; เจ้าห้องเลือกเด็คให้ทุกที่นั่ง\nกติกา FFA: เมื่อ Core ขอเลือกคู่ต่อสู้ เอฟเฟ็คจะอยู่ในขอบเขตผู้เล่นที่เลือก; เอฟเฟ็คทุกสนามและต่อเนื่องใช้ขอบเขตที่ผ่านการทดสอบ การ์ดที่ยังไม่รองรับถูกปิด",12,GOLD));
         root.addView(button("เข้าห้องออนไลน์ / LAN",this::showJoin));
         seatMode=new RadioGroup(this);seatMode.setOrientation(RadioGroup.HORIZONTAL);
         for(int n=3;n<=4;n++){RadioButton b=new RadioButton(this);b.setText(n+" คน");b.setTextColor(INK);b.setId(n);seatMode.addView(b);}

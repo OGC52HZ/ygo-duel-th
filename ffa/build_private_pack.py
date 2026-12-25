@@ -22,6 +22,7 @@ PROFILE="NORMAL_ONLY_V1"
 TESTED_PROFILE="TESTED_EFFECTS_V1"
 TESTED_PROFILE_V2="TESTED_EFFECTS_V2"
 TESTED_PROFILE_V3="TESTED_EFFECTS_V3"
+TESTED_PROFILE_V4="TESTED_EFFECTS_V4"
 SCENARIO_TYPES={"SELF_DRAW_V1":2,"SELF_EQUIP_ATK_V1":262146,"TARGET_OPPONENT_SELECTION_CHAIN_V1":65538,"GLOBAL_ALL_PLAYERS_FIELD_V1":2,"REMOTE_CHAIN_DRAW_V1":4}
 ADDITIONAL_TYPES={"NORMAL_SUMMON_SEARCH_V2":33,"FLIP_TARGET_DESTROY_V2":2097185,"GY_REVIVAL_V2":2,
                   "BATTLE_ATK_MODIFIER_V2":65538,"COUNTER_CHAIN_NEGATE_V2":1048580,"OPPONENT_CONDITION_SUMMON_V2":33,
@@ -32,9 +33,17 @@ V3_ADDITIONAL_TYPES={"FACE_DOWN_TARGET_V3":65538,"REMOTE_CHAIN_BOUNCE_V3":4,"BAT
     "ALL_SEAT_CONTINUOUS_BATTLE_V3":131076,"BATTLE_PROTECTION_TARGET_SELF_DESTRUCT_V3":33,"DISCARD_REMOTE_NEGATE_V3":1048580,
     "ATTACKING_SEAT_DESTRUCTION_V3":4,"ATTACK_NEGATE_DAMAGE_V3":4,"TEMP_CONTROL_RETURN_V3":2,"DISCARD_SPECIAL_SUMMON_V3":33}
 SCENARIO_TYPES_V3={**SCENARIO_TYPES_V2,**V3_ADDITIONAL_TYPES}
+V4_ADDITIONAL_TYPES={"POSITION_AND_TRIBUTE_CONTROL_V4":65538,"CONTINUOUS_LINK_REVIVAL_V4":131076,
+    "ATK_GRAVE_SEARCH_V4":33,"DEF_GRAVE_SEARCH_V4":33,"WARRIOR_DECK_SEARCH_V4":2,"ADDITIONAL_NORMAL_LIMIT_V4":2,
+    "GLOBAL_ST_DESTROY_V4":2,"GLOBAL_ST_RETURN_V4":2,"GLOBAL_STAT_SWAP_V4":2,"DRAGON_TARGET_PROTECTION_V4":33,
+    "BATTLE_DAMAGE_PROTECTION_V4":4,"ATTACK_NEGATE_END_V4":1048580,"ATTACKER_TARGET_DESTROY_V4":4,
+    "GLOBAL_SUMMON_DESTROY_V4":4,"SUMMON_DESTROY_BANISH_V4":4,"SUMMON_TARGET_DESTROY_V4":4,
+    "BATTLE_RECRUIT_V4":33,"DISCARD_GY_RECOVERY_V4":2,"WARRIOR_GY_RECOVERY_V4":2,"CROSS_OPPONENT_MULTI_BOUNCE_V4":2097185}
+SCENARIO_TYPES_V4={**SCENARIO_TYPES_V3,**V4_ADDITIONAL_TYPES}
 V1_MARKERS=["self-draw","self-modification","global all-player field effect","single-opponent targeted selection","remote seat chained draw/selection"]
 V2_MARKERS=V1_MARKERS+["normal summon search","flip nonadjacent destruction","nonadjacent GY revival","battle modifier/expiry","nonadjacent counter-chain negate","nonadjacent opponent summon condition","tribute cost/nonadjacent target","Fusion summon/materials","Synchro summon/materials","Xyz summon/materials","Link summon/materials"]
 V3_MARKERS=V2_MARKERS+["nonadjacent face-down target","remote chain returns target to hand","battle-trigger banish both target cards","all-seat continuous battle restriction and removal","battle protection and target self-destruction","discard cost and remote spell negation","attacking-seat battle destruction","attack negate and attacking-seat damage","temporary nonadjacent control and return","discard-cost special summon"]
+V4_MARKERS=V3_MARKERS+["both position and tribute-control modes","continuous linked revival and destruction","ATK-limited field-to-GY search","DEF-limited field-to-GY search","warrior deck search","additional normal summon limit","all-seat spell-trap destruction","all-seat spell-trap return","all-seat ATK-DEF swap and expiry","cross-seat Dragon target protection","battle damage and destruction protection","attack negate and end battle","targeted attacking monster destruction","global summon-trigger destruction","summon-trigger destruction and banish","summon-trigger targeted destruction","battle-destroyed recruiter special summon","discard and monster GY recovery","warrior GY recovery","two distinct opponent targets return to hand"]
 EXTRA_TYPES={65,8193,8388609,67108865}
 DOMAIN_BASE="packages/duel-server/domain-core"
 RULES="packages/duel-server/src/banlists/multiplayer.ts"
@@ -184,15 +193,15 @@ def validate_proof(path,rows,stock,review,overrides):
     if path is None:return {},{}
     report=json.loads(path.read_text(encoding="utf-8"))
     kind=report.get("kind")
-    if kind not in ("DMGX_FFA_ACTUAL_PROOF_V1","DMGX_FFA_ACTUAL_PROOF_V2","DMGX_FFA_ACTUAL_PROOF_V3") or report.get("pins")!={"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS} or report.get("platform")!="LINUX_NATIVE_JNI_HOST" or not re.fullmatch("[0-9a-f]{64}",report.get("log_sha256","")):
+    if kind not in ("DMGX_FFA_ACTUAL_PROOF_V1","DMGX_FFA_ACTUAL_PROOF_V2","DMGX_FFA_ACTUAL_PROOF_V3","DMGX_FFA_ACTUAL_PROOF_V4") or report.get("pins")!={"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS} or report.get("platform")!="LINUX_NATIVE_JNI_HOST" or not re.fullmatch("[0-9a-f]{64}",report.get("log_sha256","")):
         raise ValueError("Proof report kind/source mismatch")
     if not all(re.fullmatch("[0-9a-f]{64}",report.get(k,"")) for k in ("jni_sha256","harness_class_sha256")):
         raise ValueError("Missing native or harness fingerprint")
     log=path.with_name("actual-effects.log").read_bytes()
     if hash_bytes(log)!=report["log_sha256"]:raise ValueError("Actual proof log hash mismatch")
     lines=log.decode("utf-8").splitlines()
-    expected=V3_MARKERS if kind.endswith("V3") else V2_MARKERS if kind.endswith("V2") else V1_MARKERS
-    scenario_types=SCENARIO_TYPES_V3 if kind.endswith("V3") else SCENARIO_TYPES_V2 if kind.endswith("V2") else SCENARIO_TYPES
+    expected=V4_MARKERS if kind.endswith("V4") else V3_MARKERS if kind.endswith("V3") else V2_MARKERS if kind.endswith("V2") else V1_MARKERS
+    scenario_types=SCENARIO_TYPES_V4 if kind.endswith("V4") else SCENARIO_TYPES_V3 if kind.endswith("V3") else SCENARIO_TYPES_V2 if kind.endswith("V2") else SCENARIO_TYPES
     if any(lines.count(f"PASS actual {name} {n} seats")!=1 for n in (3,4) for name in expected) or any("FAIL" in l or "Exception" in l for l in lines):
         raise ValueError("Missing, duplicated or failing actual scenario")
     entries=report.get("entries")
@@ -208,7 +217,7 @@ def validate_proof(path,rows,stock,review,overrides):
         raw=blob(stock,SCRIPTS,f"official/c{code}.lua")
         h=hash_bytes(raw)
         if e.get("stock_sha256")!=h:raise ValueError("Proof stock script mismatch")
-        if kind.endswith(("V2","V3")):
+        if kind.endswith(("V2","V3","V4")):
             dependencies=e.get("dependencies")
             if not isinstance(dependencies,list):raise ValueError("Missing tested scenario dependencies")
             dep_ids=[]
@@ -217,12 +226,12 @@ def validate_proof(path,rows,stock,review,overrides):
                 if type(dep_id)!=int or dep_id==code or dep_id in dep_ids or dep_row is None or dep.get("mechanics_sha256")!=mechanics_hash(dep_row):
                     raise ValueError("Tested dependency mechanics mismatch")
                 dep_ids.append(dep_id)
-            min_deps={"NORMAL_SUMMON_SEARCH_V2":1,"FUSION_SPELL_V2":3,"FUSION_NORMAL_BOSS_V2":3,"SYNCHRO_NORMAL_BOSS_V2":2,"XYZ_NORMAL_BOSS_V2":2,"LINK_NORMAL_BOSS_V2":2}
+            min_deps={"NORMAL_SUMMON_SEARCH_V2":1,"FUSION_SPELL_V2":3,"FUSION_NORMAL_BOSS_V2":3,"SYNCHRO_NORMAL_BOSS_V2":2,"XYZ_NORMAL_BOSS_V2":2,"LINK_NORMAL_BOSS_V2":2,"ATK_GRAVE_SEARCH_V4":1,"DEF_GRAVE_SEARCH_V4":1,"WARRIOR_DECK_SEARCH_V4":1,"BATTLE_RECRUIT_V4":1,"DISCARD_GY_RECOVERY_V4":1,"WARRIOR_GY_RECOVERY_V4":1}
             if len(dep_ids)!=min_deps.get(scenario,0):raise ValueError("Incomplete tested scenario dependencies")
             proofs[code]=(scenario,e["mechanics_sha256"],h,",".join(map(str,sorted(dep_ids))) if dep_ids else "-")
         else:proofs[code]=(scenario,e["mechanics_sha256"],h)
         scripts[f"script/c{code}.lua"]=raw
-    if kind.endswith(("V2","V3")):
+    if kind.endswith(("V2","V3","V4")):
         for code,proof in proofs.items():
             deps=[] if proof[3]=="-" else list(map(int,proof[3].split(",")))
             for dep in deps:
@@ -240,6 +249,21 @@ def validate_proof(path,rows,stock,review,overrides):
             if scenario=="XYZ_NORMAL_BOSS_V2":
                 if types!=[17,17] or any((rows[d][7]&255)!=(rows[code][7]&255) for d in deps):raise ValueError("Xyz fixture material ranks mismatch")
             if scenario=="LINK_NORMAL_BOSS_V2" and (types!=[17,17] or (rows[code][7]&255)!=2):raise ValueError("Link fixture material roles mismatch")
+            if scenario in ("ATK_GRAVE_SEARCH_V4","DEF_GRAVE_SEARCH_V4","WARRIOR_DECK_SEARCH_V4","BATTLE_RECRUIT_V4","DISCARD_GY_RECOVERY_V4","WARRIOR_GY_RECOVERY_V4"):
+                if types!=[17]:raise ValueError("Tested V4 search/recovery dependency must be Normal")
+                dep=rows[deps[0]]
+                if scenario=="ATK_GRAVE_SEARCH_V4" and dep[5]>1500:raise ValueError("ATK search fixture role mismatch")
+                if scenario=="DEF_GRAVE_SEARCH_V4" and dep[6]>1500:raise ValueError("DEF search fixture role mismatch")
+                if scenario=="WARRIOR_DECK_SEARCH_V4" and (dep[8]!=1 or (dep[7]&255)>4):raise ValueError("Warrior deck search fixture role mismatch")
+                if scenario=="WARRIOR_GY_RECOVERY_V4" and dep[8]!=1:raise ValueError("Warrior GY fixture role mismatch")
+                if scenario=="BATTLE_RECRUIT_V4" and (dep[9]!=32 or dep[5]>1500):raise ValueError("DARK recruiter fixture role mismatch")
+    if kind.endswith("V4"):
+        contexts=report.get("fixture_context")
+        roles={"search_target1","search_target2","dragon","attacker","recruit_target","global","mst","draw","moon"}
+        if not isinstance(contexts,list) or len(contexts)!=len(roles) or {e.get("role") for e in contexts}!=roles:raise ValueError("V4 fixture context missing")
+        for e in contexts:
+            row=rows.get(e.get("id"))
+            if row is None or e.get("mechanics_sha256")!=mechanics_hash(row):raise ValueError("V4 context mechanics mismatch")
     return proofs,scripts
 
 def build(args):
@@ -253,7 +277,7 @@ def build(args):
         ds=conn.execute("SELECT "+",".join(DATAS)+" FROM datas ORDER BY id").fetchall()
         names={r[0]:r for r in conn.execute("SELECT "+",".join(TEXTS)+" FROM texts ORDER BY id")}
     proofs,effect_scripts=validate_proof(getattr(args,"effects_proof",None),{r[0]:r for r in ds},args.stock,review,overrides)
-    profile=TESTED_PROFILE_V3 if proofs and any(p[0].endswith("_V3") for p in proofs.values()) else TESTED_PROFILE_V2 if proofs and any(len(p)==4 for p in proofs.values()) else TESTED_PROFILE if proofs else PROFILE
+    profile=TESTED_PROFILE_V4 if proofs and any(p[0].endswith("_V4") for p in proofs.values()) else TESTED_PROFILE_V3 if proofs and any(p[0].endswith("_V3") for p in proofs.values()) else TESTED_PROFILE_V2 if proofs and any(len(p)==4 for p in proofs.values()) else TESTED_PROFILE if proofs else PROFILE
     helpers.update(effect_scripts)
     count=Counter();allowed=[];en=[]
     for row in ds:
