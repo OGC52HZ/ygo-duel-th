@@ -1,5 +1,8 @@
 name: V27 experimental FFA source gates (synthetic only)
 on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-ffa-experimental.yml']
   workflow_dispatch:
     inputs:
       android_compile:
@@ -14,6 +17,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 485917a0afea99934af368c2fde4c0940b133fbd
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -52,12 +58,18 @@ jobs:
             ffa-needed.txt
           retention-days: 1
   android-compile:
-    if: inputs.android_compile
+    if: github.event_name == 'push' || inputs.android_compile
     needs: host-regression
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      OS_NAME: linux
+      USE_BUNDLED_FONT: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 485917a0afea99934af368c2fde4c0940b133fbd
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: edo9300/edopro-android
@@ -89,10 +101,14 @@ jobs:
           java-version: '17'
       - name: Integrate optional source entry
         run: |
+          test "$(git rev-parse HEAD)" = 485917a0afea99934af368c2fde4c0940b133fbd
+          git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
           python3 ffa/install-module.py upstream
           git -C upstream diff --check
+          grep -F 'if (!ffaPack.isFile()) { launchOriginalV27(); return; }' upstream/src/main/java/io.github.edo9300.edopro/MainActivity.java
+          git -C upstream submodule status --recursive > ffa-upstream-submodules.txt
       - name: Configure build tools
         run: |
           sudo apt-get install -y lua5.3
@@ -109,6 +125,8 @@ jobs:
           ANDROID_BUILD=1 CXX="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++" bash ffa/build-jni.sh candidate candidate-core candidate-lua /tmp/ffa-android 2>&1 | tee ffa-android.log
           readelf -h -d -l /tmp/ffa-android/libdmgx_ffa.so | tee ffa-arm64-elf.txt
           grep -q AArch64 ffa-arm64-elf.txt
+          readelf --dyn-syms --wide /tmp/ffa-android/libdmgx_ffa.so | tee ffa-jni-symbols.txt
+          grep -q 'Java_io_github_edo9300_edopro_ffa_NativeFfa_' ffa-jni-symbols.txt
           ! grep -E 'NEEDED.*(libocgcore|libEDOProClient|libc\+\+_shared)' ffa-arm64-elf.txt
       - name: Build original native client plus optional JNI
         run: |
@@ -117,7 +135,13 @@ jobs:
           install -m644 /tmp/ffa-android/libdmgx_ffa.so upstream/libs/arm64-v8a/libdmgx_ffa.so
           (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace) 2>&1 | tee ffa-gradle.log
           apk=upstream/build/outputs/apk/debug/EDOPro-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee ffa-signature.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee ffa-badging.txt
+          grep -F "sdkVersion:'28'" ffa-badging.txt
+          grep -F "targetSdkVersion:'36'" ffa-badging.txt
+          grep -F "native-code: 'arm64-v8a'" ffa-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee ffa-zipalign.txt
+          sha256sum "$apk" | tee ffa-package-sha256.txt
           python3 - "$apk" <<'PY'
           import sys, zipfile, struct
           with zipfile.ZipFile(sys.argv[1]) as z:
@@ -125,7 +149,9 @@ jobs:
               names=z.namelist()
               for lib in ("libocgcore.so","libEDOProClient.so","libdmgx_ffa.so"):
                   assert "lib/arm64-v8a/"+lib in names
-              assert not any(n.startswith("assets/defaults/ffa-private/") for n in names)
+              assert not any('ffa-private/' in n or n.endswith('ffa-pack.tsv') for n in names)
+              assert not any(n.startswith(('assets/defaults/', 'assets/update/')) and not n.endswith('/') for n in names)
+              assert not any(n.startswith('lib/') and not n.startswith('lib/arm64-v8a/') for n in names)
               assert not any(n.lower().endswith((".mp3",".wav",".ogg",".flac")) for n in names)
               data=z.read("lib/arm64-v8a/libdmgx_ffa.so")
               off=struct.unpack_from("<Q",data,32)[0]
@@ -135,12 +161,25 @@ jobs:
               print("PASS separate FFA ARM64 native library / no private pack; compile-only, NOT installed")
           PY
       - uses: actions/upload-artifact@v4
+        with:
+          name: V27-FFA-code-only-base-NOT-PLAYABLE
+          path: upstream/build/outputs/apk/debug/EDOPro-debug.apk
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: V27-FFA-code-only-NOT-PLAYABLE-evidence
           path: |
             ffa-android.log
             ffa-arm64-elf.txt
+            ffa-jni-symbols.txt
             ffa-legacy-build.log
             ffa-gradle.log
+            ffa-source-revision.txt
+            ffa-upstream-submodules.txt
+            ffa-signature.txt
+            ffa-badging.txt
+            ffa-zipalign.txt
+            ffa-package-sha256.txt
           retention-days: 1
