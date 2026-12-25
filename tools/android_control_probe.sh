@@ -41,7 +41,7 @@ JAVA
   "$sdk/d8" --lib "$platform" --min-api 28 --output "$work/dex" "$work/classes/io/github/ogc52hz/dmgxcontrol/ControlActivity.class"
   for kind in plain arm; do
     pkg="io.github.ogc52hz.dmgxcontrol.$kind"
-    cat > "$work/manifest.xml" <<XML
+    cat > "$work/AndroidManifest.xml" <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg" android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
   <application android:debuggable="true" android:label="DMGX synthetic control" android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -49,7 +49,7 @@ JAVA
   </application>
 </manifest>
 XML
-    "$sdk/aapt" package -f -M "$work/manifest.xml" -I "$platform" -F "$work/$kind-raw.apk"
+    "$sdk/aapt" package -f -M "$work/AndroidManifest.xml" -I "$platform" -F "$work/$kind-raw.apk"
     python3 - "$work/$kind-raw.apk" "$work/dex/classes.dex" "$base" "$kind" <<'PY'
 import sys,zipfile,pathlib,hashlib
 apk,dex,base,kind=sys.argv[1:]
