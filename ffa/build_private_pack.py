@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Local-only source-pinned, fail-closed NORMAL_ONLY_V1 FFA pack builder.
+Never uploads, downloads or modifies source checkouts; outputs a new private folder.
+"""
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+
+CORE="efc21aa433b88cd35b7c37db4072a35c58d9d435"
+DOMAIN="1e6940f98bc866483bb5dc6dabf7648849ac97e8"
+LUA="75ea9ccbea7c4886f30da147fb67b693b2624c26"
+SCRIPTS="5caccbf54d7d27b5208bef3b7bf49936eafc203c"
+PROFILE="NORMAL_ONLY_V1"
+DOMAIN_BASE="packages/duel-server/domain-core"
+RULES="packages/duel-server/src/banlists/multiplayer.ts"
+DATAS=("id","ot","alias","setcode","type","atk","def","level","race","attribute","category")
+TEXTS=("id","name","desc",*(f"str{i}" for i in range(1,17)))
+
+def git(root,*args):
+    return subprocess.check_output(["git","-C",str(root),*args],stderr=subprocess.PIPE)
+
+def pin(root, expected):
+    actual=git(root,"rev-parse","HEAD").decode().strip()
+    if actual!=expected:
+        raise ValueError(f"Source pin mismatch: expected {expected}, got {actual}")
+    # Read immutable Git objects, never the potentially modified working tree.
+    return actual
+
+def blob(root, revision, path):
+    return git(root,"show",f"{revision}:{path}")
+
+def hash_bytes(data):
+    return sha256(data).hexdigest()
+
+def read_only(path):
+    return sqlite3.connect(Path(path).resolve(strict=True).as_uri()+"?mode=ro&immutable=1",uri=True)
+
+def columns(conn, table, expected):
+    actual=tuple(r[1] for r in conn.execute(f"PRAGMA table_info({table})"))
+    if not set(expected).issubset(actual):
+        raise ValueError(f"Incompatible {table} schema")
+
+def source_policy(domain_root):
+    raw=blob(domain_root,DOMAIN,RULES).decode("utf-8")
+    if not all(s in raw for s in ("MULTIPLAYER_FORBIDDEN","CARD_RULE_DRAFTS","CARD_RULE_PROOF")):
+        raise ValueError("Unexpected upstream multiplayer policy")
+    # Deliberately defer ALL upstream mentioned card rule/ban entries in v1,
+    # including previously proven ones. No reliance on prose or name matching.
+    review={int(x) for x in re.findall(r"\bcode\s*:\s*(\d+)\b",raw)}
+    manifest=json.loads(blob(domain_root,DOMAIN,DOMAIN_BASE+"/multi-scripts/MANIFEST.json"))
+    if manifest.get("version")!=1 or not isinstance(manifest.get("cards"),list):
+        raise ValueError("Incompatible upstream overlay manifest")
+    overrides={}
+    for entry in manifest["cards"]:
+        code=entry["code"]
+        if type(code)!=int or code<=0 or entry["file"]!=f"c{code}.lua" or not re.fullmatch("[0-9a-f]{64}",entry["stockSha256"]) or code in overrides:
+            raise ValueError("Invalid overlay manifest row")
+        overrides[code]=entry["stockSha256"]
+    if not review or not overrides:
+        raise ValueError("Missing multiplayer policy or overlays")
+    return review,overrides
+
+def classify(row, review, overrides):
+    code,ot,alias,_,typ,*_=row
+    if type(code)!=int or not 0<code<=2147483647:
+        return "invalid_id"
+    if code in review or code in overrides:
+        return "upstream_multiplayer_rule_or_override_deferred"
+    if alias!=0:
+        return "noncanonical_alias"
+    if ot not in (1,2,3):
+        return "non_ocg_tcg_scope"
+    if typ not in (0x11,0x1011):
+        return "unsupported_type_v1"
+    return "eligible_normal"
+
+def create_db(path, rows, texts, locale=False):
+    conn=sqlite3.connect(path)
+    try:
+        if not locale:
+            conn.execute("CREATE TABLE datas (id INTEGER PRIMARY KEY,ot INTEGER,alias INTEGER,setcode INTEGER,type INTEGER,atk INTEGER,def INTEGER,level INTEGER,race INTEGER,attribute INTEGER,category INTEGER)")
+            conn.executemany("INSERT INTO datas VALUES ("+",".join("?" for _ in DATAS)+")",rows)
+        conn.execute("CREATE TABLE texts (id INTEGER PRIMARY KEY,name TEXT,desc TEXT,"+",".join(f"str{i} TEXT" for i in range(1,17))+")")
+        conn.executemany("INSERT INTO texts VALUES ("+",".join("?" for _ in TEXTS)+")",texts)
+        conn.commit()
+        if conn.execute("PRAGMA integrity_check").fetchone()!=("ok",):
+            raise ValueError("SQLite output integrity check failed")
+    finally:
+        conn.close()
+
+def deck_validate(text, allowed_names):
+    piles={"main":[],"extra":[],"side":[]}
+    section=None
+    for raw in text.splitlines():
+        line=raw.strip().lstrip("\ufeff")
+        if line in ("#main","#extra","!side"):
+            section={"#main":"main","#extra":"extra","!side":"side"}[line]
+        elif line and not line.startswith(("#","!")):
+            if section is None or not re.fullmatch("[1-9][0-9]{0,9}",line):
+                raise ValueError("Invalid YDK")
+            code=int(line)
+            if code not in allowed_names:
+                raise ValueError("Unsupported or non-canonical card ID")
+            piles[section].append(code)
+    if not 40<=len(piles["main"])<=60 or piles["extra"] or len(piles["side"])>15:
+        raise ValueError("Normal-only deck size/Extra invalid")
+    counts=Counter(allowed_names[code].casefold() for cards in piles.values() for code in cards)
+    if any(n>3 for n in counts.values()):
+        raise ValueError("Copy limit exceeded")
+    return piles
+
+def stock_helpers(root):
+    paths=git(root,"ls-tree","-z","--name-only",SCRIPTS).decode("utf-8").split("\0")
+    result={}
+    for path in paths:
+        if re.fullmatch("[A-Za-z0-9_+.-]+[.]lua",path):
+            # Only pinned top-level shared helpers, no card overlays in v1.
+            if re.fullmatch(r"c\d+[.]lua",path):
+                raise ValueError("Unexpected root card script")
+            result["script/"+path]=blob(root,SCRIPTS,path)
+    if not {"script/constant.lua","script/utility.lua"}.issubset(result):
+        raise ValueError("Pinned helper scripts unavailable")
+    return result
+
+def effect_audit(code, stock_root, domain_root, review, overrides):
+    """Private planning evidence only; no card becomes eligible from this report."""
+    result={"id":code,"status":"not_enabled","rule_review":code in review,"overlay":code in overrides}
+    try:
+        raw=blob(stock_root,SCRIPTS,f"official/c{code}.lua")
+    except subprocess.CalledProcessError:
+        result["status"]="missing_pinned_stock_script";return result
+    actual=hash_bytes(raw);result["stock_sha256"]=actual
+    if code in overrides:
+        result["overlay_stock_match"]=actual==overrides[code]
+        if result["overlay_stock_match"]:
+            try:
+                result["overlay_sha256"]=hash_bytes(blob(domain_root,DOMAIN,DOMAIN_BASE+f"/multi-scripts/c{code}.lua"))
+            except subprocess.CalledProcessError:
+                result["status"]="missing_pinned_override";return result
+        else:
+            result["status"]="stock_hash_mismatch";return result
+    result["status"]="upstream_rule_or_overlay_deferred" if code in review or code in overrides else "requires_scanner_semantic_review_and_live_3_4_seat_test"
+    return result
+
+def build(args):
+    pin(args.stock,SCRIPTS);pin(args.domain,DOMAIN)
+    review,overrides=source_policy(args.domain)
+    helpers=stock_helpers(args.stock)
+    if args.out.exists():
+        raise FileExistsError("Output already exists; will not modify it")
+    with read_only(args.cards) as conn:
+        columns(conn,"datas",DATAS);columns(conn,"texts",TEXTS)
+        ds=conn.execute("SELECT "+",".join(DATAS)+" FROM datas ORDER BY id").fetchall()
+        names={r[0]:r for r in conn.execute("SELECT "+",".join(TEXTS)+" FROM texts ORDER BY id")}
+    count=Counter();allowed=[];en=[]
+    for row in ds:
+        status=classify(row,review,overrides)
+        info=names.get(row[0])
+        if status=="eligible_normal" and (not info or not isinstance(info[1],str) or not info[1].strip()):
+            status="missing_english_name"
+        count[status]+=1
+        if status=="eligible_normal":
+            allowed.append(row);en.append(info)
+    if not allowed:
+        raise ValueError("No eligible Normal monsters")
+    allowed_names={r[0]:r[1] for r in en}
+    private_report={"profile":PROFILE,"pins":{"core":CORE,"domain":DOMAIN,"lua":LUA,"scripts":SCRIPTS},
+                    "counts":dict(count),"upstream_review_count":len(review),"upstream_overlay_count":len(overrides),
+                    "effect_audit":[effect_audit(code,args.stock,args.domain,review,overrides) for code in args.audit_effect],
+                    "decks_accepted":[],"decks_rejected":[],"actual_duel_tested":False}
+    args.out.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.out.parent,prefix=".ffa-private-stage-") as td:
+        stage=Path(td)/"ffa-private";stage.mkdir()
+        create_db(stage/"cards.cdb",allowed,en)
+        files=["cards.cdb"]
+        for path,raw in sorted(helpers.items()):
+            p=stage/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw);files.append(path)
+        if args.thai is not None:
+            with read_only(args.thai) as db:
+                columns(db,"texts",TEXTS)
+                thai=[r for r in db.execute("SELECT "+",".join(TEXTS)+" FROM texts ORDER BY id") if r[0] in allowed_names and r[1]==allowed_names[r[0]]]
+            target="config/languages/Thai/cardsTH.cdb"
+            (stage/target).parent.mkdir(parents=True,exist_ok=True)
+            create_db(stage/target,[],thai,locale=True);files.append(target)
+            private_report["thai_exact_name_rows"]=len(thai)
+        if args.decks is not None:
+            dest=stage/"deck";dest.mkdir()
+            for p in sorted(args.decks.glob("*.ydk")):
+                try:
+                    if p.is_symlink() or not p.is_file() or p.stat().st_size>1024*1024:
+                        raise ValueError("Unsafe deck path/size")
+                    data=p.read_text(encoding="utf-8-sig");deck_validate(data,allowed_names)
+                    (dest/p.name).write_text(data,encoding="utf-8")
+                    private_report["decks_accepted"].append(p.name)
+                except (ValueError,UnicodeError) as e:
+                    private_report["decks_rejected"].append({"file":p.name,"reason":str(e)})
+        lines=["DMGX_FFA_PACK_V1",f"core\t{CORE}",f"domain\t{DOMAIN}",f"lua\t{LUA}",f"scripts\t{SCRIPTS}",f"profile\t{PROFILE}"]
+        lines.extend(f"file\t{p}\t{hash_bytes((stage/p).read_bytes())}" for p in sorted(files))
+        lines.extend(f"card\t{code}" for code in sorted(allowed_names))
+        (stage/"ffa-pack.tsv").write_text("\n".join(lines)+"\n",encoding="utf-8")
+        (stage/"PRIVATE_FFA_AUDIT.json").write_text(json.dumps(private_report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        if args.out.exists():raise FileExistsError("Output appeared during build")
+        stage.rename(args.out)
+    print("Built private Normal-only experimental data pack; no gameplay test claimed")
+    print(json.dumps({"eligible":len(allowed_names),"counts":dict(count)},sort_keys=True))
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--cards",required=True,type=Path,help="Canonical gameplay CDB, not retired-ID Thai catalogue")
+    p.add_argument("--thai",type=Path)
+    p.add_argument("--decks",type=Path)
+    p.add_argument("--stock",required=True,type=Path,help="Pinned CardScripts Git checkout")
+    p.add_argument("--domain",required=True,type=Path,help="Pinned DuelingDomain Git checkout")
+    p.add_argument("--out",required=True,type=Path,help="New private ffa-private folder")
+    p.add_argument("--audit-effect",type=int,action="append",default=[],help="Private source/hash audit only; never enable effect")
+    build(p.parse_args())
+
+if __name__=="__main__": main()

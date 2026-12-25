@@ -54,9 +54,10 @@ public final class FfaPack {
         return f;
     }
     public boolean contains(String path){return hashes.containsKey(path);}
-    public boolean permitted(int id,long type){
-        // Normal monsters only; no Pendulum, Effect, Token or Extra Deck cards.
-        return cardIds.contains(id)&&(type&0x11L)==0x11L&&(type&(0x20L|0x40L|0x80L|0x2000L|0x4000L|0x800000L|0x1000000L|0x4000000L))==0;
+    public boolean permitted(int id,long type,long alias,long scope){
+        // Canonical OCG/TCG Normal monsters (including Normal Tuners) only.
+        // Do not silently resolve aliases or accept hidden/custom-only rows.
+        return cardIds.contains(id)&&alias==0&&(scope==1L||scope==2L||scope==3L)&&(type==0x11L||type==0x1011L);
     }
     public File verify(String path)throws IOException{
         String expected=hashes.get(path);

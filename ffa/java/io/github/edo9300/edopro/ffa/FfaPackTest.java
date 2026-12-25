@@ -22,10 +22,12 @@ public final class FfaPackTest {
             m+="\ncard\t900000001\n";
             Path manifest=root.resolve("ffa-pack.tsv");Files.writeString(manifest,m);
             FfaPack p=new FfaPack(root.toFile());
-            check(p.permitted(900000001,17),"normal allowed");
-            check(!p.permitted(900000001,33),"effect denied");
-            check(!p.permitted(900000001,0x1000011),"pendulum denied");
-            check(!p.permitted(900000002,17),"unlisted ID denied");
+            check(p.permitted(900000001,17,0,3),"normal allowed");
+            check(!p.permitted(900000001,33,0,3),"effect denied");
+            check(!p.permitted(900000001,0x1000011,0,3),"pendulum denied");
+            check(!p.permitted(900000002,17,0,3),"unlisted ID denied");
+            check(!p.permitted(900000001,17,900000002,3),"alias denied");
+            check(!p.permitted(900000001,17,0,4608),"non OCG/TCG scope denied");
             check(p.script("utility.lua")!=null,"listed script");
             check(p.script("other.lua")==null,"unlisted script denied");
             Files.writeString(root.resolve("script/utility.lua"),"modified");

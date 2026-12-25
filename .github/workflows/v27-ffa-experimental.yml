@@ -39,6 +39,7 @@ jobs:
       - name: Run host synthetic JNI, TLS and pack guard
         run: |
           set -o pipefail
+          python3 ffa/test_private_pack.py 2>&1 | tee ffa-private-fixtures.log
           bash ffa/build-jni.sh candidate candidate-core candidate-lua /tmp/ffa-jni 2>&1 | tee ffa-host.log
           readelf -d /tmp/ffa-jni/libdmgx_ffa.so | tee ffa-needed.txt
       - uses: actions/upload-artifact@v4
@@ -46,6 +47,7 @@ jobs:
         with:
           name: V27-FFA-host-synthetic-NOT-ANDROID
           path: |
+            ffa-private-fixtures.log
             ffa-host.log
             ffa-needed.txt
           retention-days: 1

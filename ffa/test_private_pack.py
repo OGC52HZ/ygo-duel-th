@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+import build_private_pack as b
+
+def card(code,typ=17,scope=3,alias=0):
+    return (code,scope,alias,0,typ,1000,1000,4,1,1,0)
+def txt(code,name):
+    return (code,name,"synthetic fixture",*("" for _ in range(16)))
+
+class Tests(unittest.TestCase):
+    def test_classification(self):
+        self.assertEqual(b.classify(card(100),set(),{}),"eligible_normal")
+        self.assertEqual(b.classify(card(100,0x1011),set(),{}),"eligible_normal")
+        self.assertEqual(b.classify(card(100,alias=101),set(),{}),"noncanonical_alias")
+        self.assertEqual(b.classify(card(100,scope=257),set(),{}),"non_ocg_tcg_scope")
+        self.assertEqual(b.classify(card(100,0x1000011),set(),{}),"unsupported_type_v1")
+        self.assertEqual(b.classify(card(100,33),set(),{}),"unsupported_type_v1")
+        self.assertEqual(b.classify(card(100),{100},{}),"upstream_multiplayer_rule_or_override_deferred")
+        self.assertEqual(b.classify(card(100),set(),{100:"hash"}),"upstream_multiplayer_rule_or_override_deferred")
+    def test_deck(self):
+        names={i:f"Normal {i}" for i in range(100,140)}
+        deck="#main\n"+"\n".join(map(str,names))+"\n#extra\n!side\n"
+        self.assertEqual(len(b.deck_validate(deck,names)["main"]),40)
+        with self.assertRaises(ValueError):b.deck_validate(deck+"100\n100\n100\n",names)
+        with self.assertRaises(ValueError):b.deck_validate(deck.replace("139","500"),names)
+        with self.assertRaises(ValueError):b.deck_validate(deck.replace("#extra\n","#extra\n100\n"),names)
+        # Different passcodes with same name count against same limit.
+        other={**names,500:names[100]}
+        with self.assertRaises(ValueError):b.deck_validate(deck+"500\n500\n500\n",other)
+    def test_pin_mismatch(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git","init","-q",d],check=True)
+            subprocess.run(["git","-C",d,"-c","user.name=fixture","-c","user.email=fixture@example.invalid","commit","--allow-empty","-qm","fixture"],check=True)
+            actual=b.git(d,"rev-parse","HEAD").decode().strip()
+            self.assertEqual(b.pin(d,actual),actual)
+            with self.assertRaises(ValueError):b.pin(d,b.SCRIPTS)
+    def test_effect_stock_hash(self):
+        data=b"-- synthetic"
+        with patch.object(b,"blob",return_value=data):
+            r=b.effect_audit(100,"s","d",set(),{100:"0"*64})
+            self.assertEqual(r["status"],"stock_hash_mismatch")
+            self.assertFalse(r["overlay_stock_match"])
+            r=b.effect_audit(100,"s","d",set(),{100:hashlib.sha256(data).hexdigest()})
+            self.assertTrue(r["overlay_stock_match"])
+            self.assertEqual(r["status"],"upstream_rule_or_overlay_deferred")
+            self.assertEqual(b.effect_audit(100,"s","d",set(),{})["status"],"requires_scanner_semantic_review_and_live_3_4_seat_test")
+    def test_private_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); db=root/"input.cdb"
+            b.create_db(db,[card(100),card(101,33),card(102,alias=100),card(103),card(104)],
+                        [txt(100,"Normal A"),txt(101,"Effect"),txt(102,"Alias"),txt(103,"Pending"),txt(104,"Override")])
+            before=db.read_bytes()
+            args=argparse.Namespace(stock=root,domain=root,cards=db,thai=None,decks=None,out=root/"ffa-private",audit_effect=[])
+            with patch.object(b,"pin"),patch.object(b,"source_policy",return_value=({103},{104:"0"*64})),patch.object(b,"stock_helpers",return_value={"script/constant.lua":b"-- fixture","script/utility.lua":b"-- fixture"}):
+                b.build(args)
+                with self.assertRaises(FileExistsError):b.build(args)
+            self.assertEqual(db.read_bytes(),before)
+            conn=b.read_only(args.out/"cards.cdb")
+            self.assertEqual(conn.execute("SELECT id FROM datas").fetchall(),[(100,)])
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone(),("ok",));conn.close()
+            manifest=(args.out/"ffa-pack.tsv").read_text()
+            self.assertIn("card\t100\n",manifest)
+            self.assertNotIn("card\t101",manifest)
+            self.assertIn(hashlib.sha256((args.out/"cards.cdb").read_bytes()).hexdigest(),manifest)
+            report=json.loads((args.out/"PRIVATE_FFA_AUDIT.json").read_text())
+            self.assertFalse(report["actual_duel_tested"])
+if __name__=="__main__":unittest.main()
