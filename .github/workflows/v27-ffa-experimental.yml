@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5243f6a4f3df7319aa13d17eba9c38c5292b778e
+          ref: 8e5b82a4bd7dd8ef4ab9f844c96f7ce451e3c3b8
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -46,6 +46,7 @@ jobs:
         run: |
           set -o pipefail
           python3 tools/patch_diagnostics.py --self-test 2>&1 | tee ffa-diagnostics-unit.log
+          sh tests/test_picture_import.sh 2>&1 | tee ffa-picture-import-host.log
           python3 ffa/test_private_pack.py 2>&1 | tee ffa-private-fixtures.log
           bash ffa/build-jni.sh candidate candidate-core candidate-lua /tmp/ffa-jni 2>&1 | tee ffa-host.log
           readelf -d /tmp/ffa-jni/libdmgx_ffa.so | tee ffa-needed.txt
@@ -56,6 +57,7 @@ jobs:
           path: |
             ffa-private-fixtures.log
             ffa-diagnostics-unit.log
+            ffa-picture-import-host.log
             ffa-host.log
             ffa-needed.txt
           retention-days: 1
@@ -70,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5243f6a4f3df7319aa13d17eba9c38c5292b778e
+          ref: 8e5b82a4bd7dd8ef4ab9f844c96f7ce451e3c3b8
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -104,7 +106,7 @@ jobs:
       - name: Integrate optional source entry
         run: |
           set -o pipefail
-          test "$(git rev-parse HEAD)" = 5243f6a4f3df7319aa13d17eba9c38c5292b778e
+          test "$(git rev-parse HEAD)" = 8e5b82a4bd7dd8ef4ab9f844c96f7ce451e3c3b8
           git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
@@ -115,7 +117,8 @@ jobs:
           g++ -std=c++17 -O2 -I upstream/deps/edopro/gframe tests/test_voice_routing.cpp -o /tmp/voice-routing-tests
           /tmp/voice-routing-tests | tee ffa-voice-unit.log
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision 5243f6a4f3df7319aa13d17eba9c38c5292b778e | tee ffa-diagnostics-integrate.log
+          python3 tools/patch_diagnostics.py upstream --source-revision 8e5b82a4bd7dd8ef4ab9f844c96f7ce451e3c3b8 | tee ffa-diagnostics-integrate.log
+          python3 tools/patch_picture_import.py upstream | tee ffa-picture-import-integrate.log
           git -C upstream diff --check
           grep -F 'if (!ffaPack.isFile()) { launchOriginalV27(); return; }' upstream/src/main/java/io.github.edo9300.edopro/MainActivity.java
           git -C upstream submodule status --recursive > ffa-upstream-submodules.txt
@@ -158,7 +161,7 @@ jobs:
           done
           (cd native-input && sha256sum lib/arm64-v8a/*.so > SHA256SUMS)
           cat native-input/SHA256SUMS
-          cp ffa-source-revision.txt ffa-upstream-submodules.txt ffa-voice-patch.log ffa-voice-unit.log ffa-replay-patch.log ffa-surrender-guard.log ffa-font-evidence/* native-input/source/
+          cp ffa-source-revision.txt ffa-upstream-submodules.txt ffa-voice-patch.log ffa-voice-unit.log ffa-replay-patch.log ffa-surrender-guard.log ffa-picture-import-integrate.log ffa-font-evidence/* native-input/source/
           python3 - <<'PY'
           import pathlib,hashlib,re,struct
           for p in pathlib.Path("native-input/lib/arm64-v8a").glob("*.so"):
@@ -207,6 +210,18 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$apk" | tee ffa-permissions.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | tee ffa-manifest-xmltree.txt
           grep -E 'extractNativeLibs.*(0xffffffff|true)' ffa-manifest-xmltree.txt
+          grep -F 'io.github.edo9300.edopro.PictureImportActivity' ffa-manifest-xmltree.txt
+          for variant in res/xml/shortcuts.xml res/xml-v30/shortcuts.xml; do
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" "$variant" | tee "ffa-shortcuts-$(basename "$(dirname "$variant")").txt"
+          done
+          grep -F 'dmgx_picture_import' ffa-shortcuts-xml.txt
+          grep -F 'dmgx_picture_import' ffa-shortcuts-xml-v30.txt
+          grep -F 'io.github.ogc52hz.dmgxduel' ffa-shortcuts-xml.txt
+          grep -F 'io.github.ogc52hz.dmgxduel' ffa-shortcuts-xml-v30.txt
+          grep -F 'io.github.edo9300.edopro.PictureImportActivity' ffa-shortcuts-xml.txt
+          grep -F 'io.github.edo9300.edopro.PictureImportActivity' ffa-shortcuts-xml-v30.txt
+          grep -F 'io.github.edo9300.edopro.MainActivity' ffa-shortcuts-xml-v30.txt
+          ! grep -E 'targetPackage.*"io.github.edo9300.edopro"' ffa-shortcuts-xml*.txt
           if grep -E 'android.permission.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' ffa-permissions.txt; then echo "Unexpected broad storage permission"; exit 1; fi
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee ffa-zipalign.txt
           sha256sum "$apk" | tee ffa-package-sha256.txt
@@ -240,7 +255,7 @@ jobs:
               assert hashlib.sha256(z.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")).hexdigest()=="075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125"
               print("PASS exact approved Thai-Latin bundled font bytes embedded in actual native client + license in APK")
               dex=b"".join(z.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=5243f6a4f3df7319aa13d17eba9c38c5292b778e"):
+              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"Lio/github/edo9300/edopro/PictureImportActivity;", b"Lio/github/edo9300/edopro/PictureZipImport;", b"public_source_revision=8e5b82a4bd7dd8ef4ab9f844c96f7ce451e3c3b8"):
                   assert marker in dex, marker
               print("PASS diagnostics classes and exact public source revision in compiled DEX")
               print("PASS separate FFA ARM64 native library / no private pack; compile-only, NOT installed")
@@ -270,6 +285,9 @@ jobs:
             ffa-font-evidence/
             ffa-native-libs-sha256.txt
             ffa-diagnostics-integrate.log
+            ffa-picture-import-integrate.log
+            ffa-shortcuts-xml.txt
+            ffa-shortcuts-xml-v30.txt
             ffa-package-structural.txt
             ffa-upstream-submodules.txt
             ffa-signature.txt
