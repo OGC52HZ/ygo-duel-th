@@ -4,6 +4,7 @@ Only run on a newly created disposable GitHub-hosted test AVD, never a user devi
 The only added assets are synthetic fixture text. Not a gameplay/runtime-release test.
 """
 import argparse
+from copy import copy
 import hashlib
 import pathlib
 import re
@@ -26,7 +27,7 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(base, out):
+def prepare(base, out, fixture=True, mono_root=False):
     """Repack the verified code-only APK with only two inert synthetic files."""
     assert sha(base) == BASE_SHA, "Unexpected CI artifact APK"
     with zipfile.ZipFile(base) as src, zipfile.ZipFile(out, "w") as dst:
@@ -38,17 +39,24 @@ def prepare(base, out):
             # is retained. zipalign and signing occur afterward in the CI workflow.
             if n.upper().startswith("META-INF/") and n.upper().endswith((".SF",".RSA",".DSA",".EC","MANIFEST.MF")):
                 continue
-            if n in ("assets/index.txt","assets/filelist.txt","assets/indexu.txt","assets/filelistu.txt") or n.startswith(("assets/defaults/","assets/update/")):
+            if fixture and (n in ("assets/index.txt","assets/filelist.txt","assets/indexu.txt","assets/filelistu.txt") or n.startswith(("assets/defaults/","assets/update/"))):
                 continue
-            dst.writestr(info, src.read(n))
-        # AssetCopy treats filelist entries that occur in index as directories.
-        dst.writestr("assets/index.txt", "config\nscript\n")
-        dst.writestr("assets/filelist.txt", "config\nscript\nconfig/qa_fixture.txt\nscript/qa_fixture.txt\n")
-        dst.writestr("assets/indexu.txt", "")
-        dst.writestr("assets/filelistu.txt", "")
-        dst.writestr("assets/defaults/config/qa_fixture.txt", CONFIG)
-        dst.writestr("assets/defaults/script/qa_fixture.txt", SCRIPT)
-    print("PASS exact code-only APK and generated two synthetic fixture files; not a playable APK")
+            dst.writestr(copy(info), src.read(n))
+        if fixture:
+            # AssetCopy treats filelist entries that occur in index as directories.
+            dst.writestr("assets/index.txt", "config\nscript\n")
+            dst.writestr("assets/filelist.txt", "config\nscript\nconfig/qa_fixture.txt\nscript/qa_fixture.txt\n")
+            dst.writestr("assets/indexu.txt", "")
+            dst.writestr("assets/filelistu.txt", "")
+            dst.writestr("assets/defaults/config/qa_fixture.txt", CONFIG)
+            dst.writestr("assets/defaults/script/qa_fixture.txt", SCRIPT)
+        if mono_root:
+            source=[n for n in src.namelist() if n.startswith("assets/assemblies/") and not n.endswith("/")]
+            assert len(source)==18 and not any(n.startswith("assemblies/") for n in src.namelist())
+            for n in source:
+                dst.writestr(n.removeprefix("assets/"),src.read(n),compress_type=zipfile.ZIP_STORED)
+            print("PROBE duplicate 18 existing public managed assemblies at root assemblies/; no other managed code changes")
+    print("PASS exact code-only APK; synthetic fixture="+str(fixture)+"; not a playable APK")
 
 
 class ADB:
@@ -142,8 +150,11 @@ class ADB:
         for line in exit_info.splitlines()[-30:]: print("EXIT_INFO",line[:350])
         crash=self.run("logcat","-b","crash","-d",check=False).stdout.decode("utf-8","replace")
         for line in crash.splitlines()[-35:]: print("CRASH",line[:350])
-        logs=self.run("logcat","-d","-s","AndroidRuntime:E","AssetCopy:V","EDOPro:V","ActivityTaskManager:I","ActivityManager:I","libc:W","NativeBridge:V","Zygote:V",check=False).stdout.decode("utf-8","replace")
-        for line in [l for l in logs.splitlines() if ("AndroidRuntime" in l or "AssetCopy" in l or "EDOPro" in l or PKG in l or "NativeBridge" in l or "Zygote" in l or "libc" in l)][-50:]:
+        for pid in re.findall(r"pid=(\d+)",exit_info)[:4]:
+            pidlog=self.run("logcat","-d","--pid="+pid,check=False).stdout.decode("utf-8","replace")
+            for line in pidlog.splitlines()[-45:]: print("APP_PID_LOG",line[:350])
+        logs=self.run("logcat","-d","-s","AndroidRuntime:E","AssetCopy:V","EDOPro:V","ActivityTaskManager:I","ActivityManager:I","libc:W","NativeBridge:V","Zygote:V","monodroid:V","monodroid-assembly:V","mono:V","mono-embeddinator:V",check=False).stdout.decode("utf-8","replace")
+        for line in [l for l in logs.splitlines() if ("AndroidRuntime" in l or "AssetCopy" in l or "EDOPro" in l or PKG in l or "NativeBridge" in l or "Zygote" in l or "libc" in l or "mono" in l.lower())][-75:]:
             print(line[:350])
     def native_launch_observed(self):
         # This proves only the Android activity launch attempt, not native gameplay.
@@ -160,7 +171,7 @@ class ADB:
         return False
 
 
-def runtime(serial, api, empty, synthetic):
+def runtime(serial, api, empty, synthetic, original=None):
     a=ADB(serial)
     assert a.text("getprop","sys.boot_completed")=="1", "AVD not booted"
     assert int(a.text("getprop","ro.build.version.sdk"))==api
@@ -170,7 +181,14 @@ def runtime(serial, api, empty, synthetic):
     page=a.text("getconf","PAGESIZE")
     assert page.isdigit()
     print(f"ACTUAL Android API={api}, ABI={abi}, PAGE={page}; translated x86_64 emulator, NOT physical ARM64")
-    assert sha(empty)==BASE_SHA
+    assert sha(original or empty)==BASE_SHA
+    if original:
+        for p in (empty,synthetic):
+            with zipfile.ZipFile(p) as z:
+                assemblies=[n for n in z.namelist() if n.startswith("assets/assemblies/") and not n.endswith("/")]
+                assert len(assemblies)==18
+                assert all(z.read(n)==z.read(n.removeprefix("assets/")) and z.getinfo(n.removeprefix("assets/")).compress_type==zipfile.ZIP_STORED for n in assemblies)
+        print("PASS experimental root assembly duplicate exact bytes and STORED entries")
     # Require fresh state. Never uninstall anything except the disposable fixture
     # package that this test itself installs.
     assert "package:"+PKG not in a.text("pm","list","packages",PKG).splitlines(), "Test package already installed"
@@ -260,14 +278,17 @@ def main():
     prep=s.add_parser("prepare")
     prep.add_argument("base",type=pathlib.Path)
     prep.add_argument("out",type=pathlib.Path)
+    prep.add_argument("--empty",action="store_true")
+    prep.add_argument("--mono-root",action="store_true")
     run=s.add_parser("runtime")
     run.add_argument("--serial",required=True)
     run.add_argument("--api",type=int,required=True)
     run.add_argument("--empty",type=pathlib.Path,required=True)
     run.add_argument("--synthetic",type=pathlib.Path,required=True)
+    run.add_argument("--original",type=pathlib.Path)
     args=p.parse_args()
-    if args.mode=="prepare": prepare(args.base,args.out)
-    else: runtime(args.serial,args.api,args.empty,args.synthetic)
+    if args.mode=="prepare": prepare(args.base,args.out,not args.empty,args.mono_root)
+    else: runtime(args.serial,args.api,args.empty,args.synthetic,args.original)
 
 
 if __name__=="__main__":
