@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ac67014da8b529df06843bcf1641bbd1c1e789c8
+          ref: 5243f6a4f3df7319aa13d17eba9c38c5292b778e
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ac67014da8b529df06843bcf1641bbd1c1e789c8
+          ref: 5243f6a4f3df7319aa13d17eba9c38c5292b778e
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -104,17 +104,18 @@ jobs:
       - name: Integrate optional source entry
         run: |
           set -o pipefail
-          test "$(git rev-parse HEAD)" = ac67014da8b529df06843bcf1641bbd1c1e789c8
+          test "$(git rev-parse HEAD)" = 5243f6a4f3df7319aa13d17eba9c38c5292b778e
           git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
+          python3 tools/patch_native_extract.py upstream | tee ffa-native-extraction-patch.log
           python3 tools/patch_voice.py upstream | tee ffa-voice-patch.log
           python3 tools/patch_replay.py upstream | tee ffa-replay-patch.log
           python3 tools/patch_surrender_guard.py upstream | tee ffa-surrender-guard.log
           g++ -std=c++17 -O2 -I upstream/deps/edopro/gframe tests/test_voice_routing.cpp -o /tmp/voice-routing-tests
           /tmp/voice-routing-tests | tee ffa-voice-unit.log
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision ac67014da8b529df06843bcf1641bbd1c1e789c8 | tee ffa-diagnostics-integrate.log
+          python3 tools/patch_diagnostics.py upstream --source-revision 5243f6a4f3df7319aa13d17eba9c38c5292b778e | tee ffa-diagnostics-integrate.log
           git -C upstream diff --check
           grep -F 'if (!ffaPack.isFile()) { launchOriginalV27(); return; }' upstream/src/main/java/io.github.edo9300.edopro/MainActivity.java
           git -C upstream submodule status --recursive > ffa-upstream-submodules.txt
@@ -204,6 +205,8 @@ jobs:
           grep -F "native-code: 'arm64-v8a'" ffa-badging.txt
           grep -F "package: name='io.github.ogc52hz.dmgxduel'" ffa-badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$apk" | tee ffa-permissions.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | tee ffa-manifest-xmltree.txt
+          grep -E 'extractNativeLibs.*(0xffffffff|true)' ffa-manifest-xmltree.txt
           if grep -E 'android.permission.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' ffa-permissions.txt; then echo "Unexpected broad storage permission"; exit 1; fi
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee ffa-zipalign.txt
           sha256sum "$apk" | tee ffa-package-sha256.txt
@@ -220,6 +223,7 @@ jobs:
               assert not any(n.lower().endswith((".mp3",".wav",".ogg",".flac")) for n in names)
               native_hashes=[]
               for lib in (n for n in names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")):
+                  assert z.getinfo(lib).compress_type==zipfile.ZIP_DEFLATED, ("legacy native must be compressed",lib)
                   data=z.read(lib)
                   assert data[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",data,18)[0]==183, lib
                   off=struct.unpack_from("<Q",data,32)[0]
@@ -236,7 +240,7 @@ jobs:
               assert hashlib.sha256(z.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")).hexdigest()=="075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125"
               print("PASS exact approved Thai-Latin bundled font bytes embedded in actual native client + license in APK")
               dex=b"".join(z.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=ac67014da8b529df06843bcf1641bbd1c1e789c8"):
+              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=5243f6a4f3df7319aa13d17eba9c38c5292b778e"):
                   assert marker in dex, marker
               print("PASS diagnostics classes and exact public source revision in compiled DEX")
               print("PASS separate FFA ARM64 native library / no private pack; compile-only, NOT installed")
@@ -271,6 +275,8 @@ jobs:
             ffa-signature.txt
             ffa-badging.txt
             ffa-permissions.txt
+            ffa-manifest-xmltree.txt
+            ffa-native-extraction-patch.log
             ffa-zipalign.txt
             ffa-package-sha256.txt
           retention-days: 1
