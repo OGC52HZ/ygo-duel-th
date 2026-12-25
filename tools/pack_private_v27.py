@@ -77,11 +77,24 @@ def main():
      c.deserialize(b)
      assert c.execute('pragma integrity_check').fetchone()[0]=='ok'
      ids={r[0] for r in c.execute('select id from datas')}
-     if n.endswith('/DMGX_V27_OFFLINE_DELTA.cdb'): assert len(ids)==2550 and not data_ids&ids
+     if n.endswith('/DMGX_V27_OFFLINE_DELTA.cdb'): assert len(ids)<=2550
+     assert not data_ids&ids,(n,'duplicate active card ID')
      data_ids |= ids
-  assert len(data_ids)==25217
+  retired=set()
+  archive_path='assets/defaults/config/dmgx-retired/archived_prerelease.cdb'
+  if archive_path in asset:
+   with sqlite3.connect(':memory:') as c:
+    c.deserialize(asset[archive_path]);assert c.execute('pragma integrity_check').fetchone()[0]=='ok'
+    retired={r[0] for r in c.execute('select id from datas')}
+    assert retired=={r[0] for r in c.execute('select id from texts')}
+   assert not data_ids&retired
+   m=json.loads(asset['assets/defaults/config/mappings.json'])['mappings']
+   assert len(m)==len(retired) and {a for a,b in m}==retired and all(b in data_ids for a,b in m)
+   for p in ('config/dmgx-retired/archived_prerelease.cdb','config/mappings.json'):
+    assert asset['assets/defaults/'+p]==asset['assets/update/'+p]
+  assert len(data_ids|retired)==25217
   if x.thai_db:
-   with sqlite3.connect('file:'+str(x.thai_db.resolve())+'?mode=ro',uri=True) as c: assert data_ids=={r[0] for r in c.execute('select id from texts')}
+   with sqlite3.connect('file:'+str(x.thai_db.resolve())+'?mode=ro',uri=True) as c: assert data_ids|retired=={r[0] for r in c.execute('select id from texts')}
  check_manifest(asset)
  assert not any('Judais_Theme' in n or 'Duel_Academy.mp3' in n for n in asset)
  with zipfile.ZipFile(x.base) as base:
