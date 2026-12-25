@@ -102,7 +102,7 @@ def load(base,delta):
 def main():
  p=argparse.ArgumentParser()
  for a in ('core','base','delta','ids','out'):p.add_argument('--'+a,required=True)
- p.add_argument('--user');p.add_argument('--limit',type=int);p.add_argument('--profile',choices=['candidate-script','coherent','helper-only'],default='candidate-script')
+ p.add_argument('--user');p.add_argument('--limit',type=int);p.add_argument('--profile',choices=['candidate-script','coherent','helper-only'],default='candidate-script');p.add_argument('--candidate-only',action='store_true')
  a=p.parse_args();ids=json.loads(pathlib.Path(a.ids).read_text())
  if a.limit:ids=ids[:a.limit]
  data,scripts,amb=load(a.base,a.delta);print('cards',len(data),'ambiguous script names',amb,flush=True)
@@ -121,7 +121,7 @@ def main():
     changed[f]=u.read(n)
  res=[]
  for i in ids:
-  old=core.one(i)
+  old=core.one(i) if not a.candidate_only else {'id':i,'status':'not_run'}
   row={'id':i,'baseline':old}
   if u:
    alias=data[i][2];f='c%d.lua'%(alias if alias and 0<abs(alias-i)<10 else i)
