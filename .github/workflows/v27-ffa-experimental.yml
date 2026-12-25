@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cfc6c03e48e3377a4c4d78385d10125a4eb47a16
+          ref: cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cfc6c03e48e3377a4c4d78385d10125a4eb47a16
+          ref: cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -104,12 +104,16 @@ jobs:
       - name: Integrate optional source entry
         run: |
           set -o pipefail
-          test "$(git rev-parse HEAD)" = cfc6c03e48e3377a4c4d78385d10125a4eb47a16
+          test "$(git rev-parse HEAD)" = cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84
           git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
+          python3 tools/patch_voice.py upstream | tee ffa-voice-patch.log
+          python3 tools/patch_replay.py upstream | tee ffa-replay-patch.log
+          g++ -std=c++17 -O2 -I upstream/deps/edopro/gframe tests/test_voice_routing.cpp -o /tmp/voice-routing-tests
+          /tmp/voice-routing-tests | tee ffa-voice-unit.log
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision cfc6c03e48e3377a4c4d78385d10125a4eb47a16 | tee ffa-diagnostics-integrate.log
+          python3 tools/patch_diagnostics.py upstream --source-revision cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84 | tee ffa-diagnostics-integrate.log
           git -C upstream diff --check
           grep -F 'if (!ffaPack.isFile()) { launchOriginalV27(); return; }' upstream/src/main/java/io.github.edo9300.edopro/MainActivity.java
           git -C upstream submodule status --recursive > ffa-upstream-submodules.txt
@@ -121,7 +125,16 @@ jobs:
           curl --fail --retry 4 --location -o upstream/libs/libWindbot.aar https://github.com/ProjectIgnis/windbot/releases/download/20250412/libWindbot.aar
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > upstream/local.properties
           echo "org.gradle.jvmargs=-Xmx4096M" >> upstream/gradle.properties
-          (cd upstream && ./ci/touch-assets.sh)
+          # Reproduce exact approved public OFL Thai+Latin native font. Do not
+          # call touch-assets.sh: its unpinned JP font would overwrite this font.
+          mkdir -p "$RUNNER_TEMP/noto-deb" ffa-font-evidence upstream/src/main/assets/defaults upstream/src/main/assets/update
+          touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
+          curl --fail --retry 4 --location https://deb.debian.org/debian/pool/main/f/fonts-noto/fonts-noto-core_20201225-2_all.deb -o "$RUNNER_TEMP/noto.deb"
+          echo "97978d09b68445fcf85342b106cd2e812d7813e3d5626f9884a5f344c3a55973  $RUNNER_TEMP/noto.deb" | sha256sum -c -
+          dpkg-deb --fsys-tarfile "$RUNNER_TEMP/noto.deb" | tar -x -C "$RUNNER_TEMP/noto-deb" ./usr/share/fonts/truetype/noto/NotoSans-Regular.ttf ./usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf ./usr/share/doc/fonts-noto-core/copyright
+          python3 -m venv "$RUNNER_TEMP/fonttools-venv"
+          "$RUNNER_TEMP/fonttools-venv/bin/python" -m pip install --disable-pip-version-check 'fonttools==4.61.1'
+          "$RUNNER_TEMP/fonttools-venv/bin/python" tools/patch_bundled_thai_font.py upstream "$RUNNER_TEMP/noto-deb" ffa-font-evidence | tee ffa-font-build.log
       - name: Build isolated ARM64 JNI
         run: |
           set -o pipefail
@@ -150,7 +163,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee ffa-zipalign.txt
           sha256sum "$apk" | tee ffa-package-sha256.txt
           python3 - "$apk" <<'PY' | tee ffa-package-structural.txt
-          import sys, zipfile, struct
+          import sys, zipfile, struct, hashlib, pathlib, re
           with zipfile.ZipFile(sys.argv[1]) as z:
               assert z.testzip() is None
               names=z.namelist()
@@ -160,6 +173,7 @@ jobs:
               assert not any(n.startswith(('assets/defaults/', 'assets/update/')) and not n.endswith('/') for n in names)
               assert not any(n.startswith('lib/') and not n.startswith('lib/arm64-v8a/') for n in names)
               assert not any(n.lower().endswith((".mp3",".wav",".ogg",".flac")) for n in names)
+              native_hashes=[]
               for lib in (n for n in names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")):
                   data=z.read(lib)
                   assert data[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",data,18)[0]==183, lib
@@ -168,8 +182,16 @@ jobs:
                   aligns=[struct.unpack_from("<IIQQQQQQ",data,off+j*ents)[-1] for j in range(num) if struct.unpack_from("<I",data,off+j*ents)[0]==1]
                   assert aligns and min(aligns)>=16384, (lib,aligns)
                   print("ELF64 AArch64 16KB:",lib,aligns)
+                  native_hashes.append(hashlib.sha256(data).hexdigest()+"  "+lib)
+              pathlib.Path("ffa-native-libs-sha256.txt").write_text("\n".join(native_hashes)+"\n")
+              cpp=pathlib.Path("upstream/deps/edopro/gframe/CGUITTFont/bundled_font.cpp").read_text()
+              font=bytes(int(x) for x in re.findall(r"\d+",cpp.split("= {",1)[1].split("};",1)[0]))[:-1]
+              assert hashlib.sha256(font).hexdigest()=="b69953e421b7e20ac633214ea248c80f154e7f575beb97886ea00f419e69c939"
+              assert font in z.read("lib/arm64-v8a/libEDOProClient.so")
+              assert hashlib.sha256(z.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")).hexdigest()=="075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125"
+              print("PASS exact approved Thai-Latin bundled font bytes embedded in actual native client + license in APK")
               dex=b"".join(z.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=cfc6c03e48e3377a4c4d78385d10125a4eb47a16"):
+              for marker in (b"Lio/github/edo9300/edopro/StartupDiagnostics;", b"Lio/github/edo9300/edopro/StartupTrace;", b"public_source_revision=cbf0b7e9b6cb4a836f9bdee451559cfa48c7bc84"):
                   assert marker in dex, marker
               print("PASS diagnostics classes and exact public source revision in compiled DEX")
               print("PASS separate FFA ARM64 native library / no private pack; compile-only, NOT installed")
@@ -191,6 +213,12 @@ jobs:
             ffa-legacy-build.log
             ffa-gradle.log
             ffa-source-revision.txt
+            ffa-voice-patch.log
+            ffa-voice-unit.log
+            ffa-replay-patch.log
+            ffa-font-build.log
+            ffa-font-evidence/
+            ffa-native-libs-sha256.txt
             ffa-diagnostics-integrate.log
             ffa-package-structural.txt
             ffa-upstream-submodules.txt
