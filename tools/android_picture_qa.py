@@ -95,8 +95,7 @@ def runtime(serial,api,apk,instrument,fixtures,out):
     a.install(apk);a.launch();a.wait_file("files/assets_copied")
     shortcut=a.text("dumpsys","shortcut")
     lines=[l.strip() for l in shortcut.splitlines() if "dmgx_picture_import" in l]
-    (out/"registered-static-shortcut.txt").write_text("\
-".join(lines))
+    (out/"registered-static-shortcut.txt").write_text("\n".join(lines))
     assert lines,"Android shortcut service did not register the importer"
     assert a.native_launch_observed()
     a.install_instrumentation(instrument);file_probe(a,"before")
