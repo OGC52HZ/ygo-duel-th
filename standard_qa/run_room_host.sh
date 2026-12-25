@@ -33,6 +33,7 @@ make -Cclient/build -j2 config=release_x64 ygoprodll > surrender-fixed-build.log
 sha256sum client/bin/x64/release/ygoprodll room/libocgcore.so | tee native-fixed-sha256.log
 python3 "$here/room_host_probe.py" --binary "$root/client/bin/x64/release/ygoprodll" --room "$root/room" --fixture "$root/fixture" --mode fixed | tee room-fixed.log
 python3 "$here/room_host_team.py" --binary "$root/client/bin/x64/release/ygoprodll" --room "$root/room" --fixture "$root/fixture" | tee room-team.log
+python3 "$here/room_host_disconnect.py" --binary "$root/client/bin/x64/release/ygoprodll" --room "$root/room" --fixture "$root/fixture" | tee room-disconnect.log
 git init windbot
 git -C windbot remote add origin https://github.com/ProjectIgnis/windbot.git
 git -C windbot fetch --depth 1 origin bffe6b62679c8b2fafea8f59740e03a132517da4
