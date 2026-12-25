@@ -71,7 +71,13 @@ jobs:
             exit 1
           fi
           "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-evidence/kvm.txt
-          echo no | "$sdk/avdmanager" create avd --force --name DMGX_SYNTHETIC_QA --package "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/dmgx-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$sdk/avdmanager" create avd --force --name DMGX_SYNTHETIC_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.avd"
+          test -f "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee qa-evidence/avd.txt
+          grep -Fx DMGX_SYNTHETIC_QA qa-evidence/avd.txt
           echo "SDK image present, install pipeline status=$install_result" | tee qa-evidence/image.txt
       - name: Boot disposable emulator then test real Android startup and synthetic assets
         run: |
@@ -82,6 +88,8 @@ jobs:
           "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
           emu_pid=$!
           trap 'grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$emu_pid"
           timeout 240 adb -s emulator-5554 wait-for-device
           ready=0
           for i in $(seq 1 120); do
