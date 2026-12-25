@@ -153,16 +153,28 @@ def main():
   assert not any(n.lower().endswith(('.mp3','.wav','.ogg','.flac')) for n in base.namelist())
   if x.ffa_pack:assert 'lib/arm64-v8a/libdmgx_ffa.so' in base.namelist()
   assert all(n.startswith('lib/arm64-v8a/') for n in base.namelist() if n.startswith('lib/') and not n.endswith('/'))
+  # Preserve the compiled APK's install semantics. The legacy managed bot
+  # requires installer extraction of its native runtime; the base controls this
+  # in AndroidManifest.xml and its native entry compression. Never substitute
+  # libraries from another build.
+  native_names={n for n in base.namelist() if n.startswith('lib/arm64-v8a/') and not n.endswith('/')}
+  base_native_compression={n:base.getinfo(n).compress_type for n in native_names}
+  manifest_bytes=base.read('AndroidManifest.xml')
+  assert set(native)<=native_names
+  for n,d in native.items():
+   assert base.read(n)==d,('native input does not match compiled base',n)
   with zipfile.ZipFile(x.out,'w',allowZip64=False) as out:
    for info in base.infolist():
     n=info.filename
     if info.is_dir() or SIG.fullmatch(n) or n in asset or n in native:continue
     safe(n);out.writestr(info,base.read(info))
    for n,d in sorted(asset.items()):write(out,n,d,zipfile.ZIP_STORED if n.endswith(('.so','.dll','.config')) else zipfile.ZIP_DEFLATED)
-   for n,d in native.items():write(out,n,d,zipfile.ZIP_STORED)
+   for n,d in native.items():write(out,n,d,base_native_compression[n])
  with zipfile.ZipFile(x.out) as z:
   assert z.testzip() is None
   assert len(z.namelist())==len(set(z.namelist()))
+  assert z.read('AndroidManifest.xml')==manifest_bytes
+  assert {n:z.getinfo(n).compress_type for n in native_names}==base_native_compression
   for n,d in native.items():assert z.read(n)==d
   for n,d in asset.items():assert z.read(n)==d
   assert all(n in z.namelist() for n in ['AndroidManifest.xml','classes.dex','resources.arsc'])
@@ -170,3 +182,4 @@ def main():
  x.out.with_suffix('.report.json').write_text(json.dumps(result,indent=2))
  print(json.dumps(result,indent=2))
 if __name__=='__main__':main()
+
