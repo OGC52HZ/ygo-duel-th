@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 485917a0afea99934af368c2fde4c0940b133fbd
+          ref: d4748e179e4c4bb234825db92d6dcc9ef0fa90c7
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -68,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 485917a0afea99934af368c2fde4c0940b133fbd
+          ref: d4748e179e4c4bb234825db92d6dcc9ef0fa90c7
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -101,7 +101,7 @@ jobs:
           java-version: '17'
       - name: Integrate optional source entry
         run: |
-          test "$(git rev-parse HEAD)" = 485917a0afea99934af368c2fde4c0940b133fbd
+          test "$(git rev-parse HEAD)" = d4748e179e4c4bb234825db92d6dcc9ef0fa90c7
           git rev-parse HEAD | tee ffa-source-revision.txt
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
@@ -140,6 +140,9 @@ jobs:
           grep -F "sdkVersion:'28'" ffa-badging.txt
           grep -F "targetSdkVersion:'36'" ffa-badging.txt
           grep -F "native-code: 'arm64-v8a'" ffa-badging.txt
+          grep -F "package: name='io.github.ogc52hz.dmgxduel'" ffa-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$apk" | tee ffa-permissions.txt
+          if grep -E 'android.permission.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' ffa-permissions.txt; then echo "Unexpected broad storage permission"; exit 1; fi
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee ffa-zipalign.txt
           sha256sum "$apk" | tee ffa-package-sha256.txt
           python3 - "$apk" <<'PY'
@@ -180,6 +183,7 @@ jobs:
             ffa-upstream-submodules.txt
             ffa-signature.txt
             ffa-badging.txt
+            ffa-permissions.txt
             ffa-zipalign.txt
             ffa-package-sha256.txt
           retention-days: 1
