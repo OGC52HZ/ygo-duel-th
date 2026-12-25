@@ -76,10 +76,12 @@ jobs:
       - name: Boot disposable emulator then test real Android startup and synthetic assets
         run: |
           set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          command -v adb
           emu="$ANDROID_HOME/emulator/emulator"
           "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
           emu_pid=$!
-          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          trap 'grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
           timeout 240 adb -s emulator-5554 wait-for-device
           ready=0
           for i in $(seq 1 120); do
