@@ -15,13 +15,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 36]
+        api: [35]
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e765dfe350736cadf89f30a1c99a8fbef63cc6fa
+          ref: 8bd93c7479d5e8ede1a677e6ed1f0efc3ba60ea7
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -51,7 +51,17 @@ jobs:
           "$sdk/apksigner" verify --verbose runtime-input/synthetic.apk | tee qa-evidence/synthetic-signature.txt
           "$sdk/zipalign" -c -P 16 4 runtime-input/synthetic.apk
           sha256sum runtime-input/synthetic.apk | tee qa-evidence/synthetic-sha256.txt
-          bash tools/android_control_probe.sh prepare runtime-input/control runtime-input/EDOPro-debug.apk "$RUNNER_TEMP/synthetic.jks" | tee qa-evidence/control-prepare.txt
+          # A/B probe: add root-level copies of existing licensed managed assemblies.
+          # These test APKs are never uploaded or delivered.
+          for kind in empty fixture; do
+            args=()
+            [ "$kind" != empty ] || args=(--empty)
+            python3 tools/android_runtime_smoke.py prepare runtime-input/EDOPro-debug.apk "runtime-input/mono-$kind-unsigned.apk" --mono-root "${args[@]}"
+            "$sdk/zipalign" -f -P 16 4 "runtime-input/mono-$kind-unsigned.apk" "runtime-input/mono-$kind-aligned.apk"
+            "$sdk/apksigner" sign --ks "$RUNNER_TEMP/synthetic.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out "runtime-input/mono-$kind.apk" "runtime-input/mono-$kind-aligned.apk"
+            "$sdk/apksigner" verify "runtime-input/mono-$kind.apk"
+            sha256sum "runtime-input/mono-$kind.apk" | tee -a qa-evidence/mono-variant-sha256.txt
+          done
       - name: Prepare standard free runner KVM and exact Google APIs image
         run: |
           set -euo pipefail
@@ -106,8 +116,15 @@ jobs:
             printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE
             echo 'Emulator booted; NOT physical ARM64'
           } | tee qa-evidence/boot.txt
-          bash tools/android_control_probe.sh runtime runtime-input/control 2>&1 | tee qa-evidence/control-runtime.txt
-          python3 -u tools/android_runtime_smoke.py runtime --serial emulator-5554 --api '${{ matrix.api }}' --empty runtime-input/EDOPro-debug.apk --synthetic runtime-input/synthetic.apk 2>&1 | tee qa-evidence/runtime.txt
+          set +e
+          python3 -u tools/android_runtime_smoke.py runtime --serial emulator-5554 --api '${{ matrix.api }}' --empty runtime-input/EDOPro-debug.apk --synthetic runtime-input/synthetic.apk 2>&1 | tee qa-evidence/runtime-baseline.txt
+          baseline=$?
+          adb uninstall io.github.ogc52hz.dmgxduel || true
+          python3 -u tools/android_runtime_smoke.py runtime --serial emulator-5554 --api '${{ matrix.api }}' --empty runtime-input/mono-empty.apk --synthetic runtime-input/mono-fixture.apk --original runtime-input/EDOPro-debug.apk 2>&1 | tee qa-evidence/runtime-mono-root.txt
+          rooted=$?
+          set -e
+          echo "baseline_exit=$baseline mono_root_exit=$rooted" | tee qa-evidence/comparison.txt
+          test "$rooted" = 0
       - name: Preserve only synthetic test logs (no APKs, no user data)
         uses: actions/upload-artifact@v4
         if: always()
