@@ -15,7 +15,7 @@ SHORTCUT = '''    <shortcut
         android:shortcutLongLabel="@string/dmgx_picture_import_long">
         <intent
             android:action="io.github.edo9300.edopro.intent.action.IMPORT_PICTURES"
-            android:targetPackage="io.github.edo9300.edopro"
+            android:targetPackage="io.github.ogc52hz.dmgxduel"
             android:targetClass="io.github.edo9300.edopro.PictureImportActivity" />
     </shortcut>
 '''
@@ -60,6 +60,10 @@ def once(s,old,new,label):
 def main():
     if len(sys.argv)!=2:raise SystemExit("Usage: patch_picture_import.py upstream")
     root=Path(sys.argv[1])
+    # Java namespace stays original; static shortcut intent targetPackage is the actual app ID.
+    build=(root/"build.gradle").read_text(encoding="utf8")
+    if build.count('applicationId "io.github.ogc52hz.dmgxduel"')!=1:
+        raise ValueError("Expected patched DMGX applicationId; run patch_startup.py first")
     src=root/"src/main"
     java=src/"java/io.github.edo9300.edopro"
     native=root/"deps/edopro/gframe/game.cpp"
@@ -73,7 +77,25 @@ def main():
     x=once(base_short.read_text(encoding="utf8"),"<shortcuts/>",
            '<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">\n'+SHORTCUT+'</shortcuts>',
            "base shortcuts")
-    y=once(v30_short.read_text(encoding="utf8"),"</shortcuts>",SHORTCUT+"</shortcuts>","API30 shortcut")
+    # Upstream's file-management static shortcut also used the old package.
+    # Preserve its original action and extras while repairing package resolution.
+    old_file_short=v30_short.read_text(encoding="utf8")
+    old_file_short=once(old_file_short,'android:targetPackage="io.github.edo9300.edopro"',
+                        'android:targetPackage="io.github.ogc52hz.dmgxduel"\n            android:targetClass="io.github.edo9300.edopro.MainActivity"',
+                        "original file-management shortcut package")
+    y=once(old_file_short,"</shortcuts>",SHORTCUT+"</shortcuts>","API30 shortcut")
+    import xml.etree.ElementTree as ET
+    android="{http://schemas.android.com/apk/res/android}"
+    for xml,expected in ((x,{"dmgx_picture_import":"io.github.edo9300.edopro.PictureImportActivity"}),
+                         (y,{"file":"io.github.edo9300.edopro.MainActivity",
+                             "dmgx_picture_import":"io.github.edo9300.edopro.PictureImportActivity"})):
+        actual={}
+        for shortcut in ET.fromstring(xml).findall("shortcut"):
+            intent=shortcut.find("intent")
+            assert intent.get(android+"targetPackage")=="io.github.ogc52hz.dmgxduel"
+            actual[shortcut.get(android+"shortcutId")]=intent.get(android+"targetClass")
+        assert actual==expected,(actual,expected)
+
     g=once(native.read_text(encoding="utf8"),'\tpic_dirs.push_back(EPRO_TEXT("./pics/"));',NATIVE,"native pics search")
     values={manifest:m,base_short:x,v30_short:y,native:g,
         dest[0]:(helper/"PictureZipImport.java").read_text(encoding="utf8"),
