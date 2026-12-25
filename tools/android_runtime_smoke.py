@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Real Android emulator startup smoke for the assetless V27 CI APK.
+Only run on a newly created disposable GitHub-hosted test AVD, never a user device.
+The only added assets are synthetic fixture text. Not a gameplay/runtime-release test.
+"""
+import argparse
+import hashlib
+import pathlib
+import re
+import shlex
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+
+PKG = "io.github.ogc52hz.dmgxduel"
+MAIN = PKG + "/io.github.edo9300.edopro.MainActivity"
+PUBLIC_SOURCE = "cfc6c03e48e3377a4c4d78385d10125a4eb47a16"
+BASE_SHA = "875a9464921e647a8b1a753ca0141bc77d00860a000ea5444e3c1babfab1bc77"
+CONFIG = b"DMGX_SYNTHETIC_CONFIG_V1\n"
+SCRIPT = b"DMGX_SYNTHETIC_SCRIPT_V1\n"
+SENTINEL = b"DMGX_TEST_WARM_SKIP\n"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def prepare(base, out):
+    """Repack the verified code-only APK with only two inert synthetic files."""
+    assert sha(base) == BASE_SHA, "Unexpected CI artifact APK"
+    with zipfile.ZipFile(base) as src, zipfile.ZipFile(out, "w") as dst:
+        assert src.testzip() is None
+        assert not any("ffa-private/" in n or n.endswith(".cdb") or n.lower().endswith((".mp3",".wav",".ogg",".flac")) for n in src.namelist())
+        for info in src.infolist():
+            n = info.filename
+            # Remove signatures and source's empty filelist; native .so compression
+            # is retained. zipalign and signing occur afterward in the CI workflow.
+            if n.upper().startswith("META-INF/") and n.upper().endswith((".SF",".RSA",".DSA",".EC","MANIFEST.MF")):
+                continue
+            if n in ("assets/index.txt","assets/filelist.txt","assets/indexu.txt","assets/filelistu.txt") or n.startswith(("assets/defaults/","assets/update/")):
+                continue
+            dst.writestr(info, src.read(n))
+        # AssetCopy treats filelist entries that occur in index as directories.
+        dst.writestr("assets/index.txt", "config\nscript\n")
+        dst.writestr("assets/filelist.txt", "config\nscript\nconfig/qa_fixture.txt\nscript/qa_fixture.txt\n")
+        dst.writestr("assets/indexu.txt", "")
+        dst.writestr("assets/filelistu.txt", "")
+        dst.writestr("assets/defaults/config/qa_fixture.txt", CONFIG)
+        dst.writestr("assets/defaults/script/qa_fixture.txt", SCRIPT)
+    print("PASS exact code-only APK and generated two synthetic fixture files; not a playable APK")
+
+
+class ADB:
+    def __init__(self, serial):
+        if not re.fullmatch(r"emulator-[0-9]+", serial):
+            raise ValueError("Only disposable emulator serial accepted")
+        self.serial = serial
+        self.prefix = ["adb", "-s", serial]
+
+    def run(self, *args, check=True, timeout=90):
+        r = subprocess.run(self.prefix + list(args), capture_output=True, timeout=timeout)
+        if check and r.returncode:
+            raise RuntimeError("ADB command failed: " + args[0] + " / exit " + str(r.returncode))
+        return r
+
+    def shell(self, *args, check=True, timeout=90):
+        return self.run("shell", shlex.join(args), check=check, timeout=timeout)
+
+    def text(self, *args):
+        return self.shell(*args).stdout.decode("utf-8", "replace").strip()
+
+    def exists(self, path):
+        return self.shell("run-as",PKG,"test","-f",path,check=False).returncode == 0
+
+    def read(self, path):
+        return self.shell("run-as",PKG,"cat",path).stdout
+
+    def install(self, apk):
+        result = self.run("install","--no-streaming",str(apk),timeout=180).stdout.decode("utf-8","replace")
+        assert "Success" in result, "ADB install did not report Success"
+        details = self.text("dumpsys","package",PKG)
+        assert re.search(r"primaryCpuAbi=arm64-v8a\b", details), "ARM64 package ABI not assigned"
+        print("PASS Android package installed, primaryCpuAbi=arm64-v8a")
+
+    def launch(self):
+        self.shell("am","force-stop",PKG)
+        # All logs belong to a disposable fresh test emulator.
+        self.run("logcat","-c")
+        out = self.text("am","start","-W","-n",MAIN)
+        assert re.search(r"(?i)status:\s+ok",out), "MainActivity start failed"
+        print("PASS real MainActivity entry point launched")
+
+    def dump_ui(self):
+        self.shell("uiautomator","dump","/sdcard/dmgx_qa_ui.xml",timeout=30)
+        xml = self.run("exec-out","cat","/sdcard/dmgx_qa_ui.xml",timeout=20).stdout
+        return ET.fromstring(xml)
+
+    def find_text(self, substring, seconds=90):
+        end = time.monotonic()+seconds
+        while time.monotonic()<end:
+            try:
+                root=self.dump_ui()
+                for n in root.iter("node"):
+                    if substring in n.get("text",""):
+                        return n
+            except (RuntimeError,ET.ParseError,subprocess.TimeoutExpired):
+                pass
+            time.sleep(2)
+        raise AssertionError("Expected synthetic UI text not observed: " + substring)
+
+    def click(self, text):
+        node=self.find_text(text)
+        values=re.findall(r"\d+",node.attrib["bounds"])
+        assert len(values)==4
+        a,b,c,d=map(int,values)
+        self.shell("input","tap",str((a+c)//2),str((b+d)//2))
+
+    def wait_file(self, path, seconds=90):
+        end=time.monotonic()+seconds
+        while time.monotonic()<end:
+            if self.exists(path):
+                return
+            time.sleep(1)
+        raise AssertionError("Expected app-owned synthetic fixture/checkpoint missing")
+
+    def native_launch_observed(self):
+        # This proves only the Android activity launch attempt, not native gameplay.
+        # A deliberate absence of real game assets can result in a native error.
+        end=time.monotonic()+30
+        while time.monotonic()<end:
+            logs=self.run("logcat","-d","-s","ActivityTaskManager:I","ActivityManager:I").stdout.decode("utf-8","replace")
+            if any("START" in row and PKG in row and "EpNativeActivity" in row for row in logs.splitlines()):
+                return True
+            current=self.text("dumpsys","activity","activities")
+            if any(PKG in row and "EpNativeActivity" in row for row in current.splitlines()):
+                return True
+            time.sleep(2)
+        return False
+
+
+def runtime(serial, api, empty, synthetic):
+    a=ADB(serial)
+    assert a.text("getprop","sys.boot_completed")=="1", "AVD not booted"
+    assert int(a.text("getprop","ro.build.version.sdk"))==api
+    assert a.text("getprop","ro.kernel.qemu")=="1" or a.text("getprop","ro.boot.qemu")=="1", "Not a disposable emulator"
+    abi=a.text("getprop","ro.product.cpu.abilist")
+    assert "x86_64" in abi and "arm64-v8a" in abi, "AVD does not advertise ARM64 translation"
+    page=a.text("getconf","PAGESIZE")
+    assert page.isdigit()
+    print(f"ACTUAL Android API={api}, ABI={abi}, PAGE={page}; translated x86_64 emulator, NOT physical ARM64")
+    assert sha(empty)==BASE_SHA
+    # Require fresh state. Never uninstall anything except the disposable fixture
+    # package that this test itself installs.
+    assert "package:" not in a.text("pm","path",PKG), "Test package already installed"
+    a.install(empty)
+    a.launch()
+    a.find_text("เตรียมข้อมูลเกมไม่สำเร็จ")
+    assert not a.exists("files/assets_copied"), "Failed copy wrote success marker"
+    print("PASS missing manifest -> failure dialog; no success checkpoint")
+    a.click("รายงานตรวจสอบ")
+    node=a.find_text("DMGX V27 STARTUP DIAGNOSTICS v1")
+    report=node.get("text","")
+    for expected in ("version_code=27", f"api={api}", f"page_size_bytes={page}",
+                     "public_source_revision="+PUBLIC_SOURCE, "asset_checkpoint=missing",
+                     "stage=STORAGE_READY", "stage=COPY_REQUESTED", "stage=ASSET_LOADER_OK",
+                     "stage=ASSET_COPY_FAILED"):
+        assert expected in report, "Diagnostic field missing: "+expected
+    assert "PRIVATE" not in report and "/data/" not in report and "/storage/" not in report
+    print("PASS actual diagnostics preview fields; no paths, loader and copy failure stages")
+    a.click("แชร์รายงาน")
+    end=time.monotonic()+20
+    while time.monotonic()<end:
+        if re.search(r"(ChooserActivity|ResolverActivity)",a.text("dumpsys","activity","activities")):
+            print("PASS Android share chooser opened; no recipient or send selected")
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Android share chooser not observed")
+    a.shell("input","keyevent","KEYCODE_BACK")
+    a.shell("am","force-stop",PKG)
+    assert "Success" in a.run("uninstall",PKG).stdout.decode("utf-8","replace")
+
+    # Success case uses a different ephemeral signed package generated from the
+    # exact code-only APK plus inert files. No real card/game assets.
+    a.install(synthetic)
+    a.launch()
+    a.wait_file("files/assets_copied")
+    assert a.read("files/assets_copied").strip()==b"27"
+    work=a.read("files/working_dir").decode("utf-8").strip()
+    assert work in (f"/storage/emulated/0/Android/data/{PKG}/files/EDOPro",
+                    f"/data/user/0/{PKG}/files/EDOPro",f"/data/data/{PKG}/files/EDOPro")
+    config=work+"/config/qa_fixture.txt"
+    script=work+"/script/qa_fixture.txt"
+    assert a.read(config)==CONFIG and a.read(script)==SCRIPT
+    print("PASS first install storage/AssetCopy byte-for-byte and checkpoint=27")
+    assert a.native_launch_observed(), "NativeActivity launch attempt not observed"
+    print("PASS original NativeActivity launch attempt (NOT gameplay)")
+
+    a.shell("am","force-stop",PKG)
+    cmd="printf %s " + shlex.quote(SENTINEL.decode()) + " > " + shlex.quote(config)
+    a.shell("run-as",PKG,"sh","-c",cmd)
+    assert a.read(config)==SENTINEL
+    a.launch()
+    assert a.native_launch_observed(), "Warm launch did not reach native activity"
+    assert a.read(config)==SENTINEL, "Warm checkpoint unexpectedly recopied"
+    assert a.read(script)==SCRIPT
+    print("PASS warm checkpoint skips asset recopy")
+
+    a.shell("am","force-stop",PKG)
+    a.shell("run-as",PKG,"rm","-r",work+"/script")
+    assert not a.exists(script)
+    a.launch()
+    a.wait_file(script)
+    assert a.read(script)==SCRIPT and a.read(config)==CONFIG
+    assert a.read("files/assets_copied").strip()==b"27"
+    print("PASS missing script directory forces repair/recopy with existing checkpoint")
+    print("PASS synthetic startup/storage/asset copy/diagnostic gate only; NO release gameplay test")
+
+
+def main():
+    p=argparse.ArgumentParser()
+    s=p.add_subparsers(dest="mode",required=True)
+    prep=s.add_parser("prepare")
+    prep.add_argument("base",type=pathlib.Path)
+    prep.add_argument("out",type=pathlib.Path)
+    run=s.add_parser("runtime")
+    run.add_argument("--serial",required=True)
+    run.add_argument("--api",type=int,required=True)
+    run.add_argument("--empty",type=pathlib.Path,required=True)
+    run.add_argument("--synthetic",type=pathlib.Path,required=True)
+    args=p.parse_args()
+    if args.mode=="prepare": prepare(args.base,args.out)
+    else: runtime(args.serial,args.api,args.empty,args.synthetic)
+
+
+if __name__=="__main__":
+    main()
