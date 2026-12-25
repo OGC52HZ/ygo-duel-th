@@ -2,7 +2,7 @@
 """Disposable Android UI QA with synthetic normal cards only. NOT full release."""
 import argparse, csv, io, math, pathlib, re, sqlite3, struct, subprocess, tempfile, time, wave, zipfile
 from copy import copy
-from PIL import Image
+from PIL import Image, ImageOps
 import android_runtime_smoke as smoke
 
 BASE="c2eabff4ed25e5b4c7cf09bb38c393618728ec451b5d09f9bfa3e6a8da5e202a"
@@ -79,7 +79,7 @@ def prepare(base,out):
 
 class Screen:
     def __init__(self,adb,out):self.a=adb;self.out=out
-    def grab(self,name):
+    def grab(self,name,may_dismiss=True):
         path=self.out/(name+".png")
         path.write_bytes(self.a.run("exec-out","screencap","-p").stdout)
         img=Image.open(path).convert("RGB")
@@ -90,6 +90,24 @@ class Screen:
         r=subprocess.run(["tesseract","stdin","stdout","--psm","11","tsv"],input=buf.getvalue(),capture_output=True,check=True)
         rows=list(csv.DictReader(io.StringIO(r.stdout.decode()),delimiter="\t"))
         words=[(re.sub("[^A-Z0-9]","",row["text"].upper()),(int(row["left"])+int(row["width"])//2)//2,(int(row["top"])+int(row["height"])//2)//2) for row in rows if row.get("text")]
+        # Dismiss only the observed Android system immersive tutorial. On API34
+        # its white-on-blue popup may evade whole-screen OCR: inspect inverted
+        # upper central crop as a second, independent OCR pass.
+        if may_dismiss:
+            left,top,right,bottom=int(img.width*.25),0,int(img.width*.75),int(img.height*.45)
+            crop=ImageOps.invert(img.crop((left,top,right,bottom)).convert("RGB")).resize(((right-left)*3,(bottom-top)*3))
+            data=io.BytesIO();crop.save(data,format="PNG")
+            res=subprocess.run(["tesseract","stdin","stdout","--psm","11","tsv"],input=data.getvalue(),capture_output=True,check=True)
+            rr=list(csv.DictReader(io.StringIO(res.stdout.decode()),delimiter="\t"))
+            cw=[(re.sub("[^A-Z0-9]","",row["text"].upper()),left+(int(row["left"])+int(row["width"])//2)//3,top+(int(row["top"])+int(row["height"])//2)//3) for row in rr if row.get("text")]
+            for ww in (words,cw):
+                joined=" ".join(w[0] for w in ww)
+                if "VIEWING FULL SCREEN" in joined and "GOT IT" in joined:
+                    x,y=next((x,y) for w,x,y in ww if w=="GOT")
+                    (self.out/(name+"-android-overlay.png")).write_bytes(path.read_bytes())
+                    self.a.shell("input","tap",str(x),str(y));time.sleep(2)
+                    print("Dismissed observed Android first-run full-screen tutorial")
+                    return self.grab(name,False)
         (self.out/(name+".txt")).write_text(" ".join(w[0] for w in words))
         print(name, img.size, "OCR", " ".join(w[0] for w in words)[:350])
         return img,words
@@ -116,8 +134,15 @@ def run(serial,api,apk,out):
     assert a.text("getprop","sys.boot_completed")=="1" and int(a.text("getprop","ro.build.version.sdk"))==api
     assert "arm64-v8a" in a.text("getprop","ro.product.cpu.abilist") and "x86_64" in a.text("getprop","ro.product.cpu.abilist")
     assert "package:"+smoke.PKG not in a.text("pm","list","packages",smoke.PKG).splitlines()
+    # Disposable test AVD only: pre-confirm Android tutorial (not app/security permission).
+    a.shell("settings","put","secure","immersive_mode_confirmations","confirmed")
+    assert a.text("settings","get","secure","immersive_mode_confirmations")=="confirmed"
     a.install(apk);a.launch();a.wait_file("files/assets_copied");assert a.native_launch_observed()
     time.sleep(35);a.dismiss_immersive_intro();a.launch();time.sleep(20);a.dismiss_immersive_intro()
+    # AVDs differ in natural display orientation; correct measured portrait once.
+    probe=Image.open(io.BytesIO(a.run("exec-out","screencap","-p").stdout))
+    if probe.width<probe.height:
+        a.shell("wm","size",f"{probe.height}x{probe.width}");time.sleep(10)
     errors=[]
     def stage(name,fn):
         try:fn();print("PASS "+name)
@@ -161,7 +186,7 @@ def run(serial,api,apk,out):
         img,_=s.wait("QADECK","skin-menu")
         # Original bottom-left settings icon, not a coordinate in a user application.
         a.shell("input","tap",str(max(10,int(img.width*.015))),str(int(img.height*.972)));time.sleep(2)
-        s.wait("QASETTINGS","settings")
+        s.wait("QACLASSIC","settings")
         s.click("QACLASSIC","skin-combo")
         s.click("QAAMBER","skin-amber-select")
         time.sleep(3);amber,_=s.grab("skin-amber")
