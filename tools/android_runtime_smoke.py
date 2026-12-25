@@ -27,11 +27,14 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(base, out, fixture=True, mono_root=False):
+def prepare(base, out, fixture=True, mono_root=False, expect_extracted=False):
     """Repack the verified code-only APK with only two inert synthetic files."""
     assert sha(base) == BASE_SHA, "Unexpected CI artifact APK"
     with zipfile.ZipFile(base) as src, zipfile.ZipFile(out, "w") as dst:
         assert src.testzip() is None
+        if expect_extracted:
+            libs=[n for n in src.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+            assert len(libs)==9 and all(src.getinfo(n).compress_type==zipfile.ZIP_DEFLATED for n in libs)
         assert not any("ffa-private/" in n or n.endswith(".cdb") or n.lower().endswith((".mp3",".wav",".ogg",".flac")) for n in src.namelist())
         for info in src.infolist():
             n = info.filename
@@ -56,14 +59,22 @@ def prepare(base, out, fixture=True, mono_root=False):
             for n in source:
                 dst.writestr(n.removeprefix("assets/"),src.read(n),compress_type=zipfile.ZIP_STORED)
             print("PROBE duplicate 18 existing public managed assemblies at root assemblies/; no other managed code changes")
+    if expect_extracted:
+        with zipfile.ZipFile(base) as src, zipfile.ZipFile(out) as dst:
+            assert src.read("AndroidManifest.xml")==dst.read("AndroidManifest.xml")
+            for n in libs:
+                assert dst.getinfo(n).compress_type==src.getinfo(n).compress_type and dst.read(n)==src.read(n)
+            assert not any(n.startswith("assemblies/") for n in dst.namelist())
+        print("PASS native compression, all nine exact bytes and binary manifest preserved; no duplicate assemblies")
     print("PASS exact code-only APK; synthetic fixture="+str(fixture)+"; not a playable APK")
 
 
 class ADB:
-    def __init__(self, serial):
+    def __init__(self, serial, expect_extracted=False):
         if not re.fullmatch(r"emulator-[0-9]+", serial):
             raise ValueError("Only disposable emulator serial accepted")
         self.serial = serial
+        self.expect_extracted=expect_extracted
         self.prefix = ["adb", "-s", serial]
 
     def run(self, *args, check=True, timeout=90):
@@ -90,6 +101,13 @@ class ADB:
         details = self.text("dumpsys","package",PKG)
         assert re.search(r"primaryCpuAbi=arm64-v8a\b", details), "ARM64 package ABI not assigned"
         print("PASS Android package installed, primaryCpuAbi=arm64-v8a")
+        if self.expect_extracted:
+            apk_path=self.text("pm","path",PKG).splitlines()[0]
+            assert apk_path.startswith("package:/data/app/") and apk_path.endswith("/base.apk")
+            libdir=apk_path.removeprefix("package:").removesuffix("/base.apk")+"/lib/arm64"
+            for name in ("libmonosgen-2.0.so","libmonodroid.so","libassetcopier.so","libEDOProClient.so"):
+                assert self.shell("run-as",PKG,"test","-f",libdir+"/"+name,check=False).returncode==0, "Actual extracted native file missing: "+name
+            print("PASS installed nativeLibraryDir contains required extracted .so including Mono")
 
     def launch(self):
         self.shell("am","force-stop",PKG)
@@ -171,8 +189,8 @@ class ADB:
         return False
 
 
-def runtime(serial, api, empty, synthetic, original=None):
-    a=ADB(serial)
+def runtime(serial, api, empty, synthetic, original=None, expect_extracted=False):
+    a=ADB(serial,expect_extracted)
     assert a.text("getprop","sys.boot_completed")=="1", "AVD not booted"
     assert int(a.text("getprop","ro.build.version.sdk"))==api
     assert a.text("getprop","ro.kernel.qemu")=="1" or a.text("getprop","ro.boot.qemu")=="1", "Not a disposable emulator"
@@ -280,15 +298,28 @@ def main():
     prep.add_argument("out",type=pathlib.Path)
     prep.add_argument("--empty",action="store_true")
     prep.add_argument("--mono-root",action="store_true")
+    prep.add_argument("--base-sha")
+    prep.add_argument("--expect-extracted",action="store_true")
     run=s.add_parser("runtime")
     run.add_argument("--serial",required=True)
     run.add_argument("--api",type=int,required=True)
     run.add_argument("--empty",type=pathlib.Path,required=True)
     run.add_argument("--synthetic",type=pathlib.Path,required=True)
     run.add_argument("--original",type=pathlib.Path)
+    run.add_argument("--base-sha")
+    run.add_argument("--source-revision")
+    run.add_argument("--expect-extracted",action="store_true")
     args=p.parse_args()
-    if args.mode=="prepare": prepare(args.base,args.out,not args.empty,args.mono_root)
-    else: runtime(args.serial,args.api,args.empty,args.synthetic,args.original)
+    global BASE_SHA, PUBLIC_SOURCE
+    if args.base_sha:
+        assert re.fullmatch(r"[0-9a-f]{64}",args.base_sha)
+        BASE_SHA=args.base_sha
+    if args.mode=="prepare": prepare(args.base,args.out,not args.empty,args.mono_root,args.expect_extracted)
+    else:
+        if args.source_revision:
+            assert re.fullmatch(r"[0-9a-f]{40}",args.source_revision)
+            PUBLIC_SOURCE=args.source_revision
+        runtime(args.serial,args.api,args.empty,args.synthetic,args.original,args.expect_extracted)
 
 
 if __name__=="__main__":
