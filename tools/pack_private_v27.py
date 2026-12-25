@@ -21,7 +21,7 @@ def check_manifest(data):
   assert {str(P(n).parent).replace('\\','/') for n in actual if '/' in n}<=dirs
   assert p+'libocgcorev8.so' in data
 def main():
- a=argparse.ArgumentParser();a.add_argument('--base',type=P,required=True);a.add_argument('--assets',type=P,required=True);a.add_argument('--native',type=P,required=True);a.add_argument('--out',type=P,required=True);a.add_argument('--thai-db',type=P);a.add_argument('--delta',type=P);a.add_argument('--test-only',action='store_true')
+ a=argparse.ArgumentParser();a.add_argument('--base',type=P,required=True);a.add_argument('--assets',type=P,required=True);a.add_argument('--native',type=P,required=True);a.add_argument('--out',type=P,required=True);a.add_argument('--thai-db',type=P);a.add_argument('--delta',type=P);a.add_argument('--ffa-pack',type=P);a.add_argument('--test-only',action='store_true')
  x=a.parse_args()
  if not x.test_only and not x.thai_db: raise SystemExit('Final build requires a separately verified Thai DB')
  if x.out.exists():raise SystemExit('Refuse to overwrite existing build')
@@ -80,7 +80,7 @@ def main():
      if n.endswith('/DMGX_V27_OFFLINE_DELTA.cdb'): assert len(ids)<=2550
      assert not data_ids&ids,(n,'duplicate active card ID')
      data_ids |= ids
-  retired=set()
+  retired=set();unmapped=set()
   archive_path='assets/defaults/config/dmgx-retired/archived_prerelease.cdb'
   if archive_path in asset:
    with sqlite3.connect(':memory:') as c:
@@ -92,9 +92,56 @@ def main():
    assert len(m)==len(retired) and {a for a,b in m}==retired and all(b in data_ids for a,b in m)
    for p in ('config/dmgx-retired/archived_prerelease.cdb','config/mappings.json'):
     assert asset['assets/defaults/'+p]==asset['assets/update/'+p]
-  assert len(data_ids|retired)==25217
+  unsupported_path='assets/defaults/config/dmgx-retired/unsupported_prerelease.cdb'
+  if unsupported_path in asset:
+   if not x.test_only:raise SystemExit('Unmapped retired IDs require an explicit reviewed release decision; not final')
+   with sqlite3.connect(':memory:') as c:
+    c.deserialize(asset[unsupported_path]);assert c.execute('pragma integrity_check').fetchone()[0]=='ok'
+    unmapped={r[0] for r in c.execute('select id from datas')};assert unmapped=={r[0] for r in c.execute('select id from texts')}
+   assert not (unmapped&(data_ids|retired))
+   status=json.loads(asset['assets/defaults/config/dmgx-retired/unsupported_manifest.json'])
+   assert set(status['unsupported'])==unmapped and status['auto_redirect'] is False
+   for p in ('config/dmgx-retired/unsupported_prerelease.cdb','config/dmgx-retired/unsupported_manifest.json'):
+    assert asset['assets/defaults/'+p]==asset['assets/update/'+p]
+  assert len(data_ids|retired|unmapped)==25217
   if x.thai_db:
-   with sqlite3.connect('file:'+str(x.thai_db.resolve())+'?mode=ro',uri=True) as c: assert data_ids|retired=={r[0] for r in c.execute('select id from texts')}
+   with sqlite3.connect('file:'+str(x.thai_db.resolve())+'?mode=ro',uri=True) as c: assert data_ids|retired|unmapped=={r[0] for r in c.execute('select id from texts')}
+ if x.ffa_pack:
+  if not x.test_only:raise SystemExit('Experimental FFA pack is restricted to internal QA until full Android and compatibility release evidence')
+  import sqlite3
+  with zipfile.ZipFile(x.ffa_pack) as z:
+   assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+   fp='ffa-private/'
+   manifest=z.read(fp+'ffa-pack.tsv')
+   rows=[line.split('\t') for line in manifest.decode('utf-8').splitlines()]
+   assert rows[0]==['DMGX_FFA_PACK_V1']
+   assert ['profile','TESTED_EFFECTS_V2'] in rows
+   files={r[1]:r[2] for r in rows if r[0]=='file' and len(r)==3}
+   assert len(files)==sum(r[0]=='file' for r in rows)
+   assert 'cards.cdb' in files and 'script/constant.lua' in files and 'script/utility.lua' in files
+   all_cards=[r for r in rows if r[0]=='card']; effects=[r for r in rows if r[0]=='effect']
+   for name,digest in files.items():
+    safe(name);assert name=='cards.cdb' or name.startswith('script/')
+    assert hashlib.sha256(z.read(fp+name)).hexdigest()==digest
+   with sqlite3.connect(':memory:') as c:
+    c.deserialize(z.read(fp+'cards.cdb'));assert c.execute('pragma integrity_check').fetchone()[0]=='ok'
+    ids={str(r[0]) for r in c.execute('select id from datas')};assert ids=={r[1] for r in all_cards}
+    assert len(ids)==len(all_cards) and len(effects)>0
+   names=[fp+'ffa-pack.tsv']+[fp+n for n in files]+[n for n in z.namelist() if n.startswith(fp+'deck/') and n.endswith('.ydk')]
+   assert len(names)==len(set(names)) and any(n.endswith('.ydk') for n in names)
+   for n in names:
+    safe(n)
+    for v in ('defaults','update'):asset['assets/'+v+'/'+n]=z.read(n)
+  for v,ix,fl in [('defaults','index.txt','filelist.txt'),('update','indexu.txt','filelistu.txt')]:
+   prefix='assets/'+v+'/'
+   files=sorted(n[len(prefix):] for n in asset if n.startswith(prefix))
+   dirs=set(asset['assets/'+ix].decode().splitlines())
+   for f in files:
+    parent=P(f).parent
+    while parent!=P('.'):
+     dirs.add(parent.as_posix());parent=parent.parent
+   asset['assets/'+ix]=('\n'.join(sorted(dirs))+'\n').encode()
+   asset['assets/'+fl]=('\n'.join(sorted(dirs|set(files)))+'\n').encode()
  check_manifest(asset)
  assert not any('Judais_Theme' in n or 'Duel_Academy.mp3' in n for n in asset)
  with zipfile.ZipFile(x.base) as base:
@@ -102,6 +149,7 @@ def main():
   assert len(base.namelist())==len(set(base.namelist()))
   assert not any(n.startswith(('assets/defaults/','assets/update/')) and not n.endswith('/') for n in base.namelist())
   assert not any(n.lower().endswith(('.mp3','.wav','.ogg','.flac')) for n in base.namelist())
+  if x.ffa_pack:assert 'lib/arm64-v8a/libdmgx_ffa.so' in base.namelist()
   assert all(n.startswith('lib/arm64-v8a/') for n in base.namelist() if n.startswith('lib/') and not n.endswith('/'))
   with zipfile.ZipFile(x.out,'w',allowZip64=False) as out:
    for info in base.infolist():
@@ -116,7 +164,7 @@ def main():
   for n,d in native.items():assert z.read(n)==d
   for n,d in asset.items():assert z.read(n)==d
   assert all(n in z.namelist() for n in ['AndroidManifest.xml','classes.dex','resources.arsc'])
- result={'test_only':x.test_only,'thai_db_included':bool(x.thai_db),'base_sha256':sha(x.base),'assets_sha256':sha(x.assets),'native_sha256':sha(x.native),'delta_sha256':sha(x.delta) if x.delta else None,'unsigned_sha256':sha(x.out),'bytes':x.out.stat().st_size,'assets_files':len(asset),'native_replaced':list(native),'gx_original_included':False,'test_status':'archive integrity only, requires zipalign/signature/device test'}
+ result={'test_only':x.test_only,'thai_db_included':bool(x.thai_db),'base_sha256':sha(x.base),'assets_sha256':sha(x.assets),'native_sha256':sha(x.native),'delta_sha256':sha(x.delta) if x.delta else None,'unsigned_sha256':sha(x.out),'bytes':x.out.stat().st_size,'assets_files':len(asset),'native_replaced':list(native),'gx_original_included':False,'ffa_experimental_pack':bool(x.ffa_pack),'test_status':'archive integrity only, requires zipalign/signature/device test'}
  x.out.with_suffix('.report.json').write_text(json.dumps(result,indent=2))
  print(json.dumps(result,indent=2))
 if __name__=='__main__':main()
