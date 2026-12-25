@@ -95,3 +95,138 @@ jobs:
             apk-compile-only-inventory.txt
             apk-compile-only-signature.txt
           if-no-files-found: warn
+  smoke:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      CORE_REV: 9a0c558c2d686542f7914a6d529fd7aa57746aed
+      LUA_REV: 6e22fedb74cf0c9b6656e9fce8b7331db847c605
+    steps:
+      - name: Run pinned public OCGCore on Linux ARM64
+        run: |
+          set -euxo pipefail
+          test "$(uname -m)" = aarch64
+          git init core
+          git -C core remote add origin https://github.com/edo9300/ygopro-core.git
+          git -C core fetch --depth 1 origin "$CORE_REV"
+          git -C core checkout --detach FETCH_HEAD
+          git -C core submodule update --init --recursive --depth 1
+          test "$(git -C core rev-parse HEAD)" = "$CORE_REV"
+          test "$(git -C core/lua/src rev-parse HEAD)" = "$LUA_REV"
+          mkdir -p evidence
+          printf 'core=%s\nlua=%s\narch=%s\n' "$CORE_REV" "$LUA_REV" "$(uname -m)" | tee evidence/pins.txt
+          # Match pinned premake/Android.mk exclusion list and compile Lua as C++:
+          # the actual core rejects Lua builds without C++ stack unwinding.
+          mapfile -t core_sources < <(find core -maxdepth 1 -name '*.cpp' -type f | sort)
+          mapfile -t rng_sources < <(find core/RNG -name '*.cpp' -type f | sort)
+          mapfile -t lua_sources < <(find core/lua/src -maxdepth 1 -name '*.c' -type f | grep -Ev '/(lbitlib|lcorolib|ldblib|linit|loadlib|loslib|ltests|lua|luac|lutf8lib|onelua)\.c$' | sort)
+          test "${#core_sources[@]}" -ge 16
+          test "${#lua_sources[@]}" -gt 20
+          g++ --version | tee evidence/compiler.txt
+          g++ -std=c++17 -O0 -g0 -fPIC -fno-rtti -fexceptions -shared \
+            -DOCGCORE_EXPORT_FUNCTIONS -Icore/lua/src -include core/lua/luaconf-customize.h \
+            -x c++ "${core_sources[@]}" "${rng_sources[@]}" "${lua_sources[@]}" \
+            -Wl,--no-undefined -o libocgcore.so 2>&1 | tee evidence/build.log
+          readelf -h libocgcore.so | tee evidence/elf.txt
+          grep -q AArch64 evidence/elf.txt
+          sha256sum libocgcore.so | tee evidence/core-sha256.txt
+          cat > smoke.cpp <<'CPP'
+          // SPDX-License-Identifier: AGPL-3.0-or-later
+          // Synthetic data only. This checks the actual pinned native core, not a game app.
+          #include <ocgapi.h>
+          #include <ocgapi_constants.h>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstring>
+          #include <stdexcept>
+          #include <string_view>
+          struct Stats { unsigned reads=0, scripts=0, errors=0; };
+          static void require(bool cond, const char* msg) { if(!cond) throw std::runtime_error(msg); }
+          static void read_card(void* p, uint32_t code, OCG_CardData* out) {
+              ++static_cast<Stats*>(p)->reads;
+              *out = {};
+              out->code=code; out->type=TYPE_MONSTER|TYPE_NORMAL; out->level=4;
+              out->attribute=ATTRIBUTE_EARTH; out->race=RACE_WARRIOR;
+              out->attack=1200; out->defense=1000;
+          }
+          static int read_script(void* p, OCG_Duel duel, const char* name) {
+              ++static_cast<Stats*>(p)->scripts;
+              // The interpreter creates self_table before loading a synthetic card.
+              constexpr char lua[]="if self_table then self_table.initial_effect=function(c) end end";
+              return OCG_LoadScript(duel, lua, sizeof(lua)-1, name);
+          }
+          static void log_handler(void* p, const char* msg, int type) {
+              std::fprintf(stderr,"core log type=%d %s\n",type,msg?msg:"");
+              if(type==OCG_LOG_TYPE_ERROR) ++static_cast<Stats*>(p)->errors;
+          }
+          int main() {
+              OCG_Duel duel=nullptr;
+              Stats stats;
+              try {
+                  int major=-1, minor=-1; OCG_GetVersion(&major,&minor);
+                  std::printf("core API %d.%d\n",major,minor);
+                  require(major==OCG_VERSION_MAJOR && minor==OCG_VERSION_MINOR,"core/header API mismatch");
+                  OCG_DuelOptions opts{};
+                  opts.seed[0]=1;opts.seed[1]=2;opts.seed[2]=3;opts.seed[3]=4;
+                  opts.flags=DUEL_MODE_MR5;
+                  opts.team1={8000,5,1};opts.team2={8000,5,1};
+                  opts.cardReader=read_card;opts.payload1=&stats;
+                  opts.scriptReader=read_script;opts.payload2=&stats;
+                  opts.logHandler=log_handler;opts.payload3=&stats;
+                  require(OCG_CreateDuel(&duel,&opts)==OCG_DUEL_CREATION_SUCCESS && duel,"OCG_CreateDuel failed");
+                  for(uint8_t p=0;p<2;++p) {
+                      for(uint32_t i=0;i<40;++i) {
+                          OCG_NewCardInfo card{};
+                          card.team=p;card.con=p;card.code=90000000u+40u*p+i;
+                          card.loc=LOCATION_DECK;card.seq=i;card.pos=POS_FACEDOWN_DEFENSE;
+                          OCG_DuelNewCard(duel,&card);
+                      }
+                      require(OCG_DuelQueryCount(duel,p,LOCATION_DECK)==40,"initial deck count mismatch");
+                  }
+                  OCG_StartDuel(duel);
+                  bool awaiting=false, saw_turn=false, saw_draw=false;
+                  unsigned frames=0;
+                  for(unsigned step=0;step<1000;++step) {
+                      int status=OCG_DuelProcess(duel);
+                      uint32_t len=0; auto* bytes=static_cast<unsigned char*>(OCG_DuelGetMessage(duel,&len));
+                      uint32_t pos=0;
+                      while(pos<len) {
+                          require(len-pos>=4,"missing frame length");
+                          uint32_t size=0; std::memcpy(&size,bytes+pos,4);pos+=4;
+                          require(size>0 && size<=len-pos,"invalid message length");
+                          unsigned msg=bytes[pos]; ++frames;
+                          saw_turn|=msg==MSG_NEW_TURN; saw_draw|=msg==MSG_DRAW;
+                          std::printf("frame=%u msg=%u size=%u\n",frames,msg,size);
+                          pos+=size;
+                      }
+                      if(status==OCG_DUEL_STATUS_AWAITING) { awaiting=true;break; }
+                      require(status==OCG_DUEL_STATUS_CONTINUE,"duel ended before input");
+                  }
+                  require(awaiting && frames>0 && saw_turn && saw_draw,"new turn/draw/input messages missing");
+                  for(uint8_t p=0;p<2;++p) {
+                      auto hand=OCG_DuelQueryCount(duel,p,LOCATION_HAND);
+                      auto deck=OCG_DuelQueryCount(duel,p,LOCATION_DECK);
+                      std::printf("team=%u hand=%u deck=%u\n",p,hand,deck);
+                      require(hand==5 && deck==35,"initial five-card hand mismatch");
+                  }
+                  require(stats.reads==80 && stats.scripts>=80 && stats.errors==0,"unexpected callback counts/errors");
+                  std::printf("reads=%u scripts=%u errors=%u\n",stats.reads,stats.scripts,stats.errors);
+                  OCG_DestroyDuel(duel);duel=nullptr;
+                  std::puts("PASS: Linux ARM64 OCGCore synthetic startup. NOT Android/APK.");
+                  return 0;
+              } catch (const std::exception& e) {
+                  if(duel) OCG_DestroyDuel(duel);
+                  std::fprintf(stderr,"FAIL: %s\n",e.what());return 1;
+              }
+          }
+          CPP
+          g++ -std=c++17 -Icore smoke.cpp -L. -locgcore -Wl,-rpath,'$ORIGIN' -o smoke
+          timeout 60s ./smoke | tee evidence/smoke.log
+      - name: Upload only test evidence (no APK or licensed assets)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v27-linux-arm64-ocgcore-smoke-NOT-ANDROID
+          path: evidence/
+          retention-days: 3
+          if-no-files-found: warn
