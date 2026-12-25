@@ -13,13 +13,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch upstream Android source
         run: git clone --depth 1 https://github.com/edo9300/edopro-android.git upstream
-      - name: Validate and apply startup patch
+      - name: Validate and apply patches
         run: |
-          python3 -m py_compile tools/patch_startup.py
+          python3 -m py_compile tools/patch_startup.py tools/patch_storage.py
           python3 tools/patch_startup.py upstream
+          python3 tools/patch_storage.py upstream
           git -C upstream diff --check
           git -C upstream diff > v27-startup.patch
+          git -C upstream rev-parse HEAD > upstream-revision.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: v27-startup-source-patch-NOT-APK
-          path: v27-startup.patch
+          name: v27-startup-storage-source-patch-NOT-APK
+          path: |
+            v27-startup.patch
+            upstream-revision.txt
+          if-no-files-found: error
