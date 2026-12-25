@@ -96,17 +96,21 @@ class ADB:
         xml = self.run("exec-out","cat","/sdcard/dmgx_qa_ui.xml",timeout=20).stdout
         return ET.fromstring(xml)
 
-    def find_text(self, substring, seconds=90):
+    def find_text(self, substring, seconds=60):
         end = time.monotonic()+seconds
+        last_texts=[]
+        last_error=""
         while time.monotonic()<end:
             try:
                 root=self.dump_ui()
+                last_texts=[n.get("text","")[:240] for n in root.iter("node") if n.get("text")]
                 for n in root.iter("node"):
                     if substring in n.get("text",""):
                         return n
-            except (RuntimeError,ET.ParseError,subprocess.TimeoutExpired):
-                pass
+            except (RuntimeError,ET.ParseError,subprocess.TimeoutExpired) as e:
+                last_error=str(e)[:200]
             time.sleep(2)
+        print("Synthetic UI last texts:", repr(last_texts[:18]), "last dump error:",last_error)
         raise AssertionError("Expected synthetic UI text not observed: " + substring)
 
     def click(self, text):
@@ -124,6 +128,19 @@ class ADB:
             time.sleep(1)
         raise AssertionError("Expected app-owned synthetic fixture/checkpoint missing")
 
+    def debug_snapshot(self, label):
+        # Only fresh ephemeral public-data test emulator; bound to selected tags
+        # and the test package, no general device information collection.
+        print("=== SYNTHETIC FAILURE SNAPSHOT", label, "===")
+        p=self.shell("pidof",PKG,check=False).stdout.decode("utf-8","replace").strip()
+        print("app_pid_present=",bool(p))
+        print("asset_checkpoint_exists=",self.exists("files/assets_copied"))
+        activities=self.shell("dumpsys","activity","activities",check=False).stdout.decode("utf-8","replace")
+        for line in [l for l in activities.splitlines() if PKG in l or "topResumedActivity" in l or "mResumedActivity" in l][-15:]:
+            print(line[:300])
+        logs=self.run("logcat","-d","-s","AndroidRuntime:E","AssetCopy:V","EDOPro:V","ActivityTaskManager:I",check=False).stdout.decode("utf-8","replace")
+        for line in [l for l in logs.splitlines() if ("AndroidRuntime" in l or "AssetCopy" in l or "EDOPro" in l or PKG in l)][-45:]:
+            print(line[:350])
     def native_launch_observed(self):
         # This proves only the Android activity launch attempt, not native gameplay.
         # A deliberate absence of real game assets can result in a native error.
@@ -153,68 +170,83 @@ def runtime(serial, api, empty, synthetic):
     # Require fresh state. Never uninstall anything except the disposable fixture
     # package that this test itself installs.
     assert "package:"+PKG not in a.text("pm","list","packages",PKG).splitlines(), "Test package already installed"
-    a.install(empty)
-    a.launch()
-    a.find_text("เตรียมข้อมูลเกมไม่สำเร็จ")
-    assert not a.exists("files/assets_copied"), "Failed copy wrote success marker"
-    print("PASS missing manifest -> failure dialog; no success checkpoint")
-    a.click("รายงานตรวจสอบ")
-    node=a.find_text("DMGX V27 STARTUP DIAGNOSTICS v1")
-    report=node.get("text","")
-    for expected in ("version_code=27", f"api={api}", f"page_size_bytes={page}",
-                     "public_source_revision="+PUBLIC_SOURCE, "asset_checkpoint=missing",
-                     "stage=STORAGE_READY", "stage=COPY_REQUESTED", "stage=ASSET_LOADER_OK",
-                     "stage=ASSET_COPY_FAILED"):
-        assert expected in report, "Diagnostic field missing: "+expected
-    assert "PRIVATE" not in report and "/data/" not in report and "/storage/" not in report
-    print("PASS actual diagnostics preview fields; no paths, loader and copy failure stages")
-    a.click("แชร์รายงาน")
-    end=time.monotonic()+20
-    while time.monotonic()<end:
-        if re.search(r"(ChooserActivity|ResolverActivity)",a.text("dumpsys","activity","activities")):
-            print("PASS Android share chooser opened; no recipient or send selected")
-            break
-        time.sleep(1)
-    else:
-        raise AssertionError("Android share chooser not observed")
-    a.shell("input","keyevent","KEYCODE_BACK")
-    a.shell("am","force-stop",PKG)
-    assert "Success" in a.run("uninstall",PKG).stdout.decode("utf-8","replace")
+    case_errors=[]
+    try:
+        a.install(empty)
+        a.launch()
+        a.find_text("เตรียมข้อมูลเกมไม่สำเร็จ")
+        assert not a.exists("files/assets_copied"), "Failed copy wrote success marker"
+        print("PASS missing manifest -> failure dialog; no success checkpoint")
+        a.click("รายงานตรวจสอบ")
+        node=a.find_text("DMGX V27 STARTUP DIAGNOSTICS v1")
+        report=node.get("text","")
+        for expected in ("version_code=27", f"api={api}", f"page_size_bytes={page}",
+                         "public_source_revision="+PUBLIC_SOURCE, "asset_checkpoint=missing",
+                         "stage=STORAGE_READY", "stage=COPY_REQUESTED", "stage=ASSET_LOADER_OK",
+                         "stage=ASSET_COPY_FAILED"):
+            assert expected in report, "Diagnostic field missing: "+expected
+        assert "PRIVATE" not in report and "/data/" not in report and "/storage/" not in report
+        print("PASS actual diagnostics preview fields; no paths, loader and copy failure stages")
+        a.click("แชร์รายงาน")
+        end=time.monotonic()+20
+        while time.monotonic()<end:
+            if re.search(r"(ChooserActivity|ResolverActivity)",a.text("dumpsys","activity","activities")):
+                print("PASS Android share chooser opened; no recipient or send selected")
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("Android share chooser not observed")
+        a.shell("input","keyevent","KEYCODE_BACK")
+    except (AssertionError,RuntimeError,subprocess.TimeoutExpired) as e:
+        print('FAIL empty-code-only case:',str(e))
+        case_errors.append('empty-code-only')
+        a.debug_snapshot('empty-code-only')
+    finally:
+        if 'package:'+PKG in a.text('pm','list','packages',PKG).splitlines():
+            a.shell("am","force-stop",PKG)
+            assert "Success" in a.run("uninstall",PKG).stdout.decode("utf-8","replace")
 
     # Success case uses a different ephemeral signed package generated from the
     # exact code-only APK plus inert files. No real card/game assets.
-    a.install(synthetic)
-    a.launch()
-    a.wait_file("files/assets_copied")
-    assert a.read("files/assets_copied").strip()==b"27"
-    work=a.read("files/working_dir").decode("utf-8").strip()
-    assert work in (f"/storage/emulated/0/Android/data/{PKG}/files/EDOPro",
-                    f"/data/user/0/{PKG}/files/EDOPro",f"/data/data/{PKG}/files/EDOPro")
-    config=work+"/config/qa_fixture.txt"
-    script=work+"/script/qa_fixture.txt"
-    assert a.read(config)==CONFIG and a.read(script)==SCRIPT
-    print("PASS first install storage/AssetCopy byte-for-byte and checkpoint=27")
-    assert a.native_launch_observed(), "NativeActivity launch attempt not observed"
-    print("PASS original NativeActivity launch attempt (NOT gameplay)")
-
-    a.shell("am","force-stop",PKG)
-    cmd="printf %s " + shlex.quote(SENTINEL.decode()) + " > " + shlex.quote(config)
-    a.shell("run-as",PKG,"sh","-c",cmd)
-    assert a.read(config)==SENTINEL
-    a.launch()
-    assert a.native_launch_observed(), "Warm launch did not reach native activity"
-    assert a.read(config)==SENTINEL, "Warm checkpoint unexpectedly recopied"
-    assert a.read(script)==SCRIPT
-    print("PASS warm checkpoint skips asset recopy")
-
-    a.shell("am","force-stop",PKG)
-    a.shell("run-as",PKG,"rm","-r",work+"/script")
-    assert not a.exists(script)
-    a.launch()
-    a.wait_file(script)
-    assert a.read(script)==SCRIPT and a.read(config)==CONFIG
-    assert a.read("files/assets_copied").strip()==b"27"
-    print("PASS missing script directory forces repair/recopy with existing checkpoint")
+    try:
+        a.install(synthetic)
+        a.launch()
+        a.wait_file("files/assets_copied")
+        assert a.read("files/assets_copied").strip()==b"27"
+        work=a.read("files/working_dir").decode("utf-8").strip()
+        assert work in (f"/storage/emulated/0/Android/data/{PKG}/files/EDOPro",
+                        f"/data/user/0/{PKG}/files/EDOPro",f"/data/data/{PKG}/files/EDOPro")
+        config=work+"/config/qa_fixture.txt"
+        script=work+"/script/qa_fixture.txt"
+        assert a.read(config)==CONFIG and a.read(script)==SCRIPT
+        print("PASS first install storage/AssetCopy byte-for-byte and checkpoint=27")
+        assert a.native_launch_observed(), "NativeActivity launch attempt not observed"
+        print("PASS original NativeActivity launch attempt (NOT gameplay)")
+    
+        a.shell("am","force-stop",PKG)
+        cmd="printf %s " + shlex.quote(SENTINEL.decode()) + " > " + shlex.quote(config)
+        a.shell("run-as",PKG,"sh","-c",cmd)
+        assert a.read(config)==SENTINEL
+        a.launch()
+        assert a.native_launch_observed(), "Warm launch did not reach native activity"
+        assert a.read(config)==SENTINEL, "Warm checkpoint unexpectedly recopied"
+        assert a.read(script)==SCRIPT
+        print("PASS warm checkpoint skips asset recopy")
+    
+        a.shell("am","force-stop",PKG)
+        a.shell("run-as",PKG,"rm","-r",work+"/script")
+        assert not a.exists(script)
+        a.launch()
+        a.wait_file(script)
+        assert a.read(script)==SCRIPT and a.read(config)==CONFIG
+        assert a.read("files/assets_copied").strip()==b"27"
+        print("PASS missing script directory forces repair/recopy with existing checkpoint")
+    except (AssertionError,RuntimeError,subprocess.TimeoutExpired) as e:
+        print('FAIL synthetic copy case:',str(e))
+        case_errors.append('synthetic-copy')
+        a.debug_snapshot('synthetic-copy')
+    if case_errors:
+        raise AssertionError('Failed independent synthetic gates: '+','.join(case_errors))
     print("PASS synthetic startup/storage/asset copy/diagnostic gate only; NO release gameplay test")
 
 
