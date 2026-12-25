@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 202ce9ba678a04adfdd11dcd968f016f120a3a76
+          ref: 9cc0ee0ff1308b9b4a000252be11513b7f802436
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -53,6 +53,13 @@ jobs:
           sha256sum runtime-input/synthetic.apk | tee qa-evidence/synthetic-sha256.txt
           "$sdk/aapt" dump xmltree runtime-input/EDOPro-debug.apk AndroidManifest.xml | grep -E 'extractNativeLibs.*(0xffffffff|true)' | tee qa-evidence/base-extraction.txt
           "$sdk/aapt" dump xmltree runtime-input/synthetic.apk AndroidManifest.xml | grep -E 'extractNativeLibs.*(0xffffffff|true)' | tee qa-evidence/synthetic-extraction.txt
+          bash tools/android_asset_instrumentation.sh runtime-input/instrument "$RUNNER_TEMP/synthetic.jks" | tee qa-evidence/instrument-prepare.txt
+          python3 tools/android_runtime_smoke.py prepare runtime-input/EDOPro-debug.apk runtime-input/native-menu-unsigned.apk --base-sha c2eabff4ed25e5b4c7cf09bb38c393618728ec451b5d09f9bfa3e6a8da5e202a --expect-extracted --native-menu-fixture | tee qa-evidence/native-menu-prepare.txt
+          "$sdk/zipalign" -f -P 16 4 runtime-input/native-menu-unsigned.apk runtime-input/native-menu-aligned.apk
+          "$sdk/apksigner" sign --ks "$RUNNER_TEMP/synthetic.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out runtime-input/native-menu.apk runtime-input/native-menu-aligned.apk
+          "$sdk/apksigner" verify runtime-input/native-menu.apk
+          "$sdk/aapt" dump xmltree runtime-input/native-menu.apk AndroidManifest.xml | grep -E 'extractNativeLibs.*(0xffffffff|true)' | tee qa-evidence/native-menu-extraction.txt
+          sha256sum runtime-input/native-menu.apk | tee qa-evidence/native-menu-sha256.txt
       - name: Prepare standard free runner KVM and exact Google APIs image
         run: |
           set -euo pipefail
@@ -107,7 +114,7 @@ jobs:
             printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE
             echo 'Emulator booted; NOT physical ARM64'
           } | tee qa-evidence/boot.txt
-          python3 -u tools/android_runtime_smoke.py runtime --serial emulator-5554 --api '${{ matrix.api }}' --empty runtime-input/EDOPro-debug.apk --synthetic runtime-input/synthetic.apk --base-sha c2eabff4ed25e5b4c7cf09bb38c393618728ec451b5d09f9bfa3e6a8da5e202a --source-revision 5243f6a4f3df7319aa13d17eba9c38c5292b778e --expect-extracted 2>&1 | tee qa-evidence/runtime.txt
+          python3 -u tools/android_runtime_smoke.py runtime --serial emulator-5554 --api '${{ matrix.api }}' --empty runtime-input/EDOPro-debug.apk --synthetic runtime-input/synthetic.apk --base-sha c2eabff4ed25e5b4c7cf09bb38c393618728ec451b5d09f9bfa3e6a8da5e202a --source-revision 5243f6a4f3df7319aa13d17eba9c38c5292b778e --expect-extracted --instrumentation runtime-input/instrument/instrument.apk --native-menu runtime-input/native-menu.apk --evidence-dir qa-evidence 2>&1 | tee qa-evidence/runtime.txt
       - name: Preserve only synthetic test logs (no APKs, no user data)
         uses: actions/upload-artifact@v4
         if: always()
