@@ -101,7 +101,7 @@ jobs:
           test "$ready" = 1
           adb -s emulator-5554 shell input keyevent 82
           adb -s emulator-5554 shell wm dismiss-keyguard || true
-          adb -s emulator-5554 shell wm size 720x1280
+          adb -s emulator-5554 shell wm size 1280x720
           adb -s emulator-5554 shell wm density 160
           adb -s emulator-5554 shell wm size
           adb -s emulator-5554 shell wm density
