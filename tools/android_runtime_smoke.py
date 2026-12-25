@@ -138,8 +138,12 @@ class ADB:
         activities=self.shell("dumpsys","activity","activities",check=False).stdout.decode("utf-8","replace")
         for line in [l for l in activities.splitlines() if PKG in l or "topResumedActivity" in l or "mResumedActivity" in l][-15:]:
             print(line[:300])
-        logs=self.run("logcat","-d","-s","AndroidRuntime:E","AssetCopy:V","EDOPro:V","ActivityTaskManager:I",check=False).stdout.decode("utf-8","replace")
-        for line in [l for l in logs.splitlines() if ("AndroidRuntime" in l or "AssetCopy" in l or "EDOPro" in l or PKG in l)][-45:]:
+        exit_info=self.shell("dumpsys","activity","exit-info",PKG,check=False).stdout.decode("utf-8","replace")
+        for line in exit_info.splitlines()[-30:]: print("EXIT_INFO",line[:350])
+        crash=self.run("logcat","-b","crash","-d",check=False).stdout.decode("utf-8","replace")
+        for line in crash.splitlines()[-35:]: print("CRASH",line[:350])
+        logs=self.run("logcat","-d","-s","AndroidRuntime:E","AssetCopy:V","EDOPro:V","ActivityTaskManager:I","ActivityManager:I","libc:W","NativeBridge:V","Zygote:V",check=False).stdout.decode("utf-8","replace")
+        for line in [l for l in logs.splitlines() if ("AndroidRuntime" in l or "AssetCopy" in l or "EDOPro" in l or PKG in l or "NativeBridge" in l or "Zygote" in l or "libc" in l)][-50:]:
             print(line[:350])
     def native_launch_observed(self):
         # This proves only the Android activity launch attempt, not native gameplay.
