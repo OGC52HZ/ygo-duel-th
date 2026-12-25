@@ -68,7 +68,7 @@ class Core:
   try:
    bootstrap=[self.script_reader(None,d,x.encode()) for x in ('constant.lua','utility.lua')]
    if not all(bootstrap):return {'id':id,'status':'bootstrap_failed','errors':self.errors,'missing':self.missing}
-   typ=self.data[id][4];loc=0x40 if typ&(0x40|0x2000|0x800000|0x4000000) else 1
+   typ=self.data[id][4];loc=0x40 if (typ&(0x40|0x2000|0x800000) or ((typ&0x4000000) and (typ&1))) else 1
    q=NewCard(0,0,id,0,loc,0,8)
    l.OCG_DuelNewCard(d,C.byref(q))
    count=l.OCG_DuelQueryCount(d,0,loc)
@@ -79,7 +79,7 @@ class Core:
    return dict(id=id,status=status,count=count,reads=self.reads,requests=self.requests,errors=self.errors,missing=missing,expected_normal_missing=normal and expected in self.missing,blocked=self.blocked,unknown=[i for i in self.unknown if i!=0])
   finally:l.OCG_DestroyDuel(d)
 def load(base,delta):
- data={};paths={}
+ data={};paths={};delta_paths={}
  for file,prefix,db_prefix in [(base,'assets/defaults/script/','assets/defaults/expansions/'),(delta,'script/','expansions/')]:
   with zipfile.ZipFile(file) as z:
    for n in z.namelist():
@@ -88,13 +88,20 @@ def load(base,delta):
      for row in c.execute('select * from datas'):
       assert row[0] not in data,row[0];data[row[0]]=row
      c.close()
-    if n.startswith(prefix) and n.endswith('.lua'):paths[n[len(prefix):]]=z.read(n)
+    if n.startswith(prefix) and n.endswith('.lua'):
+     path=n[len(prefix):];src=z.read(n);paths[path]=src
+     if prefix=='script/':delta_paths[path]=src
  by=collections.defaultdict(list)
  for n in paths:by[n.split('/')[-1]].append(n)
  scripts=dict(paths)
+ delta_by=collections.defaultdict(list)
+ for path in delta_paths:delta_by[path.rsplit('/',1)[-1]].append(path)
  ambiguous=[]
  for n,pp in by.items():
-  if n in paths:scripts[n]=paths[n]
+  if delta_by[n]:
+   if len({delta_paths[p] for p in delta_by[n]})==1:scripts[n]=delta_paths[delta_by[n][0]]
+   else:ambiguous.append(n)
+  elif n in paths:scripts[n]=paths[n]
   elif len({paths[p] for p in pp})==1:scripts[n]=paths[pp[0]]
   elif len(pp)==1:scripts[n]=paths[pp[0]]
   else:ambiguous.append(n)
@@ -102,7 +109,7 @@ def load(base,delta):
 def main():
  p=argparse.ArgumentParser()
  for a in ('core','base','delta','ids','out'):p.add_argument('--'+a,required=True)
- p.add_argument('--user');p.add_argument('--limit',type=int);p.add_argument('--profile',choices=['candidate-script','coherent','helper-only'],default='candidate-script');p.add_argument('--candidate-only',action='store_true')
+ p.add_argument('--user');p.add_argument('--limit',type=int);p.add_argument('--profile',choices=['candidate-script','coherent','helper-only','coherent-catalog'],default='candidate-script');p.add_argument('--candidate-only',action='store_true')
  a=p.parse_args();ids=json.loads(pathlib.Path(a.ids).read_text())
  if a.limit:ids=ids[:a.limit]
  data,scripts,amb=load(a.base,a.delta);print('cards',len(data),'ambiguous script names',amb,flush=True)
@@ -119,6 +126,7 @@ def main():
     f=n.rsplit('/',1)[1]
     if f in changed and changed[f]!=u.read(n):raise ValueError('ambiguous user script '+f)
     changed[f]=u.read(n)
+ full_overlay={**helpers,**changed}
  res=[]
  for i in ids:
   old=core.one(i) if not a.candidate_only else {'id':i,'status':'not_run'}
@@ -126,6 +134,7 @@ def main():
   if u:
    alias=data[i][2];f='c%d.lua'%(alias if alias and 0<abs(alias-i)<10 else i)
    if a.profile=='helper-only':row['candidate']=core.one(i,helpers)
+   elif a.profile=='coherent-catalog':row['candidate']=core.one(i,full_overlay)
    elif f in changed:row['candidate']=core.one(i,({**helpers,f:changed[f]} if a.profile=='coherent' else {f:changed[f]}))
    else:row['candidate']={'id':i,'status':'missing_candidate_script'}
   res.append(row)
