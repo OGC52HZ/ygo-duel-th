@@ -1,0 +1,143 @@
+name: V27 asset repair Java-only ARM64 reassembly (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-asset-repair-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-native-java-reassembly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ecb0ce93cc67f190ed95f3830a5f17d148c9d01b
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro-android
+          ref: 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51798855909
+          name: V27-FFA-code-only-base-NOT-PLAYABLE
+          path: prior
+      - name: Run host assertions and exact pinned source patch
+        run: |
+          set -euo pipefail
+          mkdir -p repair-evidence
+          test "$(git rev-parse HEAD)" = ecb0ce93cc67f190ed95f3830a5f17d148c9d01b
+          git rev-parse HEAD | tee repair-evidence/source.txt
+          python3 tools/patch_asset_repair.py --self-test | tee repair-evidence/host.txt
+          python3 tools/patch_startup.py upstream
+          python3 tools/patch_storage.py upstream
+          python3 tools/patch_native_extract.py upstream
+          python3 tools/patch_voice.py upstream
+          python3 tools/patch_replay.py upstream
+          python3 tools/patch_surrender_guard.py upstream
+          python3 ffa/install-module.py upstream
+          python3 tools/patch_diagnostics.py upstream --source-revision ecb0ce93cc67f190ed95f3830a5f17d148c9d01b
+          python3 tools/patch_picture_import.py upstream
+          python3 tools/patch_asset_repair.py upstream | tee repair-evidence/integrate.txt
+          git -C upstream diff --check
+          grep -F 'if (!ffaPack.isFile()) { launchOriginalV27(); return; }' upstream/src/main/java/io.github.edo9300.edopro/MainActivity.java
+      - name: Reuse exact prior public native binaries and licensed font assets
+        run: |
+          set -euo pipefail
+          echo '4cf736f3a75e490a6d7b2900e6d39a06d9f0f9aca786fbabbf48cf8316873e55  prior/EDOPro-debug.apk' | sha256sum -c -
+          mkdir -p upstream/libs/arm64-v8a upstream/src/main/assets/{defaults,update,licenses}
+          touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
+          python3 - <<'PY' | tee repair-evidence/prior-native.txt
+          import zipfile,pathlib,hashlib
+          with zipfile.ZipFile("prior/EDOPro-debug.apk") as z:
+              assert z.testzip() is None
+              libs=[n for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+              assert len(libs)==9
+              assert not any("ffa-private/" in n or n.endswith(".cdb") for n in z.namelist())
+              for n in libs:
+                  b=z.read(n);print(hashlib.sha256(b).hexdigest(),n)
+                  if n.split("/")[-1] in ("libEDOProClient.so","libassetcopier.so","libocgcore.so","libdmgx_ffa.so"):
+                      pathlib.Path("upstream/libs/arm64-v8a",n.split("/")[-1]).write_bytes(b)
+              lic=z.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")
+              assert hashlib.sha256(lic).hexdigest()=="075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125"
+              pathlib.Path("upstream/src/main/assets/licenses/DMGX-Thai-Latin-LICENSE.txt").write_bytes(lic)
+          PY
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" || test -d "$ANDROID_HOME/build-tools/36.0.0"
+          curl --fail --retry 4 --location -o upstream/libs/libWindbot.aar https://github.com/ProjectIgnis/windbot/releases/download/20250412/libWindbot.aar
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > upstream/local.properties
+          echo "org.gradle.jvmargs=-Xmx4096M" >> upstream/gradle.properties
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path("upstream/build.gradle");s=p.read_text();old="\t\tmavenCentral()\n\t\tgoogle()"
+          assert s.count(old)==2
+          p.write_text(s.replace(old,"\t\tgoogle()\n\t\tmavenCentral()"))
+          PY
+      - name: Reassemble signed code-only APK and verify exact native bytes
+        run: |
+          set -euo pipefail
+          if ! (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace) 2>&1 | tee repair-evidence/gradle.txt; then
+            grep -q '429\|Too Many Requests' repair-evidence/gradle.txt || exit 1
+            sleep 120
+            (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace) 2>&1 | tee -a repair-evidence/gradle.txt
+          fi
+          apk=upstream/build/outputs/apk/debug/EDOPro-debug.apk
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" | tee repair-evidence/signature.txt
+          "$sdk/zipalign" -c -P 16 4 "$apk"
+          "$sdk/aapt" dump badging "$apk" | tee repair-evidence/badging.txt
+          grep -F "sdkVersion:'28'" repair-evidence/badging.txt
+          grep -F "targetSdkVersion:'36'" repair-evidence/badging.txt
+          grep -F "native-code: 'arm64-v8a'" repair-evidence/badging.txt
+          grep -F "package: name='io.github.ogc52hz.dmgxduel'" repair-evidence/badging.txt
+          "$sdk/aapt" dump permissions "$apk" | tee repair-evidence/permissions.txt
+          ! grep -E 'android.permission.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' repair-evidence/permissions.txt
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml | tee repair-evidence/manifest.txt
+          grep -E 'extractNativeLibs.*(0xffffffff|true)' repair-evidence/manifest.txt
+          grep -F 'io.github.edo9300.edopro.PictureImportActivity' repair-evidence/manifest.txt
+          "$sdk/aapt" dump xmltree "$apk" res/xml-v30/shortcuts.xml | tee repair-evidence/shortcuts.txt
+          grep -F 'io.github.ogc52hz.dmgxduel' repair-evidence/shortcuts.txt
+          ! grep -E 'targetPackage.*"io.github.edo9300.edopro"' repair-evidence/shortcuts.txt
+          sha256sum "$apk" | tee repair-evidence/apk-sha256.txt
+          python3 - "$apk" <<'PY' | tee repair-evidence/structural.txt
+          import sys,zipfile,hashlib,struct
+          with zipfile.ZipFile("prior/EDOPro-debug.apk") as old,zipfile.ZipFile(sys.argv[1]) as new:
+              assert new.testzip() is None
+              libs=[n for n in old.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+              assert len(libs)==9 and set(libs)=={n for n in new.namelist() if n.startswith("lib/") and n.endswith(".so")}
+              for n in libs:
+                  b=new.read(n)
+                  assert b==old.read(n) and new.getinfo(n).compress_type==zipfile.ZIP_DEFLATED
+                  assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==183
+                  off=struct.unpack_from("<Q",b,32)[0];ents,num=struct.unpack_from("<HH",b,54)
+                  aligns=[struct.unpack_from("<IIQQQQQQ",b,off+j*ents)[-1] for j in range(num) if struct.unpack_from("<I",b,off+j*ents)[0]==1]
+                  assert aligns and min(aligns)>=16384
+                  print(hashlib.sha256(b).hexdigest(),n)
+              assert old.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")==new.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")
+              assert not any("ffa-private/" in n or n.endswith(".cdb") or n.lower().endswith((".wav",".ogg",".mp3",".flac")) for n in new.namelist())
+              dex=b"".join(new.read(n) for n in new.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              for marker in (b"Lio/github/edo9300/edopro/AssetCopyPolicy;",b"Lio/github/edo9300/edopro/PictureImportActivity;",b"Lio/github/edo9300/edopro/StartupDiagnostics;",b"public_source_revision=ecb0ce93cc67f190ed95f3830a5f17d148c9d01b"):
+                  assert marker in dex,marker
+              print("PASS all nine exact prior ARM64 native bytes, extraction/ELF, license, Java repair and prior classes; compile-only")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V27-asset-repair-code-only-NOT-PLAYABLE
+          path: upstream/build/outputs/apk/debug/EDOPro-debug.apk
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: V27-asset-repair-build-evidence
+          path: repair-evidence/
+          retention-days: 1
