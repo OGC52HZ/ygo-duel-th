@@ -2,6 +2,12 @@ name: V27 pinned source and ARM64 compile validation (not release)
 on:
   push:
     branches: [v27-thai-recovery]
+    paths:
+      - '.github/workflows/v27-source-check.yml'
+      - 'tools/patch_startup.py'
+      - 'tools/patch_storage.py'
+      - 'tools/patch_side_multiset.py'
+      - 'tools/patch_dmgx_icon.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,10 +34,16 @@ jobs:
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_REV"
       - name: Validate patches
         run: |
-          python3 -m py_compile tools/patch_startup.py tools/patch_storage.py
+          python3 -m py_compile tools/patch_startup.py tools/patch_storage.py tools/patch_side_multiset.py tools/patch_dmgx_icon.py
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
+          python3 tools/patch_side_multiset.py upstream
+          python3 tools/patch_dmgx_icon.py android upstream
           git -C upstream diff --check
+          git -C upstream/deps/edopro diff --check
+          git -C upstream/deps/edopro diff -- gframe/deck_manager.cpp > v27-deck-side.patch
+          sha256sum upstream/deps/edopro/gframe/deck_manager.cpp > v27-deck-side-sha.txt
+          grep -F 'bcd127e0a12501bd20ab2c4f268bdc9f57d7b685b0ce55244b9b4f26e3137b6b' v27-deck-side-sha.txt
           git -C upstream diff > v27-startup.patch
           git -C upstream submodule status --recursive > upstream-submodules.txt
           git -C upstream rev-parse HEAD > upstream-revision.txt
@@ -76,18 +88,16 @@ jobs:
               assert not any(n.lower().endswith(('.mp3', '.wav', '.ogg', '.flac')) for n in names)
               assert not any(n.startswith('lib/') and not n.startswith('lib/arm64-v8a/') for n in names)
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: V27-code-only-package-base-NOT-PLAYABLE
-          path: upstream/build/outputs/apk/debug/EDOPro-debug.apk
-          retention-days: 1
-          if-no-files-found: error
+      # Only text build evidence; no new APK distribution while source/relink
+      # obligations and final resources remain unresolved.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: v27-compile-validation-NOT-PLAYABLE-APK
+          name: v27-compile-validation-EVIDENCE-ONLY
           path: |
             v27-startup.patch
+            v27-deck-side.patch
+            v27-deck-side-sha.txt
             upstream-revision.txt
             upstream-submodules.txt
             native-build.log
