@@ -20,7 +20,8 @@ public final class MainActivity extends Activity {
             return;
         }
         final String choice = backend;
-        new Thread(() -> {
+        new Thread(new Runnable() {
+          @Override public void run() {
             try {
                 // Set before loading the library; no alternative backend is allowed.
                 Os.setenv("ALSOFT_DRIVERS", choice, true);
@@ -32,6 +33,7 @@ public final class MainActivity extends Activity {
             } catch (Throwable t) {
                 Log.e(TAG, "FAIL backend=" + choice, t);
             }
+          }
         }, "openal-synthetic-control").start();
     }
 }
