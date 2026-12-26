@@ -82,22 +82,28 @@ jobs:
           test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
           abi="$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
           grep -qw arm64-v8a <<<"${abi//,/ }"
-          adb install "$RUNNER_TEMP/openal-qa/synthetic.apk" | tee qa-evidence/install.txt
+          adb install --no-incremental "$RUNNER_TEMP/openal-qa/synthetic.apk" | tee qa-evidence/install.txt
           grep -F Success qa-evidence/install.txt
           adb shell dumpsys package io.github.ogc52hz.audioqa | grep -E 'primaryCpuAbi|secondaryCpuAbi' | tee qa-evidence/abi.txt
           grep -F 'primaryCpuAbi=arm64-v8a' qa-evidence/abi.txt
           failed=0
           for backend in null opensl; do
             adb shell am force-stop io.github.ogc52hz.audioqa
-            adb logcat -c
+            adb shell pm clear io.github.ogc52hz.audioqa
+            adb logcat -b all -c
             adb shell am start -W -n io.github.ogc52hz.audioqa/.MainActivity --es backend "$backend" | tee "qa-evidence/start-$backend.txt"
             if ! grep -F 'Status: ok' "qa-evidence/start-$backend.txt"; then failed=1; continue; fi
             for i in $(seq 1 45); do
-              adb logcat -d -s DMGX_OPENAL_QA:I AndroidRuntime:E '*:S' > "qa-evidence/runtime-$backend.txt"
-              if grep -Eq "(PASS|FAIL) backend=$backend" "qa-evidence/runtime-$backend.txt"; then break; fi
+              adb logcat -b all -d -v threadtime -s DMGX_OPENAL_QA:I AndroidRuntime:E '*:S' > "qa-evidence/runtime-$backend.txt"
+              adb shell run-as io.github.ogc52hz.audioqa cat files/qa-status.txt > "qa-evidence/status-$backend.txt" 2>&1 || true
+              if grep -Eq "(PASS|FAIL) backend=$backend" "qa-evidence/runtime-$backend.txt" "qa-evidence/status-$backend.txt"; then break; fi
               sleep 2
             done
-            cat "qa-evidence/runtime-$backend.txt"
+            adb logcat -b crash -d > "qa-evidence/crash-$backend.txt"
+            adb logcat -b all -d -v threadtime | grep -E 'io.github.ogc52hz.audioqa|DMGX_OPENAL_QA|AndroidRuntime|Fatal signal|Abort message|native bridge|NativeBridge' | tail -150 > "qa-evidence/diagnostic-$backend.txt" || true
+            adb shell pidof io.github.ogc52hz.audioqa > "qa-evidence/pid-$backend.txt" || true
+            cat "qa-evidence/runtime-$backend.txt" "qa-evidence/status-$backend.txt" "qa-evidence/crash-$backend.txt" "qa-evidence/diagnostic-$backend.txt"
+            if ! grep -F "PASS backend=$backend" "qa-evidence/status-$backend.txt"; then failed=1; fi
             if ! grep -F "PASS backend=$backend" "qa-evidence/runtime-$backend.txt"; then failed=1; fi
             if grep -F "FAIL backend=$backend" "qa-evidence/runtime-$backend.txt"; then failed=1; fi
             if ! grep -F 'guest_pages=16384' "qa-evidence/runtime-$backend.txt"; then failed=1; fi
