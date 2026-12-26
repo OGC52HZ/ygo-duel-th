@@ -205,6 +205,9 @@ def main():
                     probe.connect(new java.net.InetSocketAddress("127.0.0.1",port),2000);
                 }
                 Log.i(TAG,"AOT_QA_LOCAL_TCP_OK port="+port);
+                // Original Android JSON omits Debug; enable only synthetic diagnostic logs.
+                // Pinned GameBehavior.OnMove/OnAttack/OnDamage log only when _debug.
+                json.put("Debug","1");parameters=json.toString();
             } catch(Exception fail) {
                 Log.e(TAG,"AOT_QA_LOCAL_TCP_FAILED "+fail.getClass().getSimpleName());
                 throw new IllegalStateException("QA local TCP test failed",fail);
