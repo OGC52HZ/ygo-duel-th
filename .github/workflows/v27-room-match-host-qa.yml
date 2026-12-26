@@ -1,0 +1,33 @@
+name: Original local Best-of-3 room comparison (synthetic only)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths:
+      - '.github/workflows/v27-room-match-host-qa.yml'
+      - 'standard_qa/room_host_match.py'
+      - 'standard_qa/run_room_match_host.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  room-match:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Actual original localhost room, controlled baseline and fixed Side Deck
+        run: |
+          mkdir -p match-host-work
+          bash standard_qa/run_room_match_host.sh match-host-work
+      - name: Preserve synthetic text evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: V27-original-match-room-evidence
+          path: |
+            match-host-work/*.log
+            match-host-work/room/server-match-*.log
+          retention-days: 3
+          if-no-files-found: warn
