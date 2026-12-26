@@ -38,6 +38,7 @@ Java_io_github_ogc52hz_audioqa_MainActivity_nativeRun(JNIEnv *env,jclass cls,jst
     ALuint buffer=0,source=0;
     int16_t *pcm=0;
     if(!expected) goto done;
+    INFO("STAGE native entry backend=%s",choice);
     device=alcOpenDevice(0);
     if(!device) {ERROR("alcOpenDevice failed for %s",choice);goto done;}
     const ALCchar *actual=alcGetString(device,ALC_ALL_DEVICES_SPECIFIER);
