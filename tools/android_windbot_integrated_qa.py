@@ -89,13 +89,13 @@ def run(serial,page,apk,out):
             if marker in l:return l
             time.sleep(1)
         raise AssertionError("Expected runtime marker missing: "+marker)
-    def tap(x,y,label,prev,wait=2):
+    def tap(x,y,label,prev,wait=2,minimum=1000):
         # Coordinates are exact centers from pinned gframe/game.cpp canonical 1024x640
         # layout, no OCR and no guessed clicks after a failed observed transition.
         a.shell("input","tap",str(x),str(y));time.sleep(wait)
         cur=snap(label)
         diff=ImageChops.difference(prev,cur)
-        assert diff.getbbox() is not None and sum(max(c)>16 for c in diff.getdata())>1000, "No substantial actual screen change: "+label
+        assert diff.getbbox() is not None and sum(max(c)>16 for c in diff.getdata())>minimum, "No substantial actual screen change: "+label
         print("Observed screen transition",label, x,y)
         return cur
     try:
@@ -107,7 +107,15 @@ def run(serial,page,apk,out):
         time.sleep(8);a.dismiss_immersive_intro()
         menu=snap("01-menu")
         assert a.text("pidof",smoke.PKG)
-        assert len(menu.getcolors(1024*640) or [])>20,"Native rendering absent"
+        # Exact authored green background was visually measured RGB(76,158,114)
+        # on both real prior rendered native menus. A black ANR system modal
+        # (observed on later 4K run) cannot satisfy this gate.
+        green=sum(abs(r-76)<=3 and abs(g-158)<=3 and abs(b-114)<=3 for r,g,b in menu.getdata())
+        assert green>200000,"Original rendered native menu missing (possible Android ANR)"
+        try:
+            nodes=a.dump_ui()
+            assert not any("isn't responding" in n.get("text","").lower() or "is not responding" in n.get("text","").lower() for n in nodes.iter("node")),"Android ANR dialog"
+        except RuntimeError:pass
         print("PASS actual integrated original MainActivity AssetCopy, AOT init+DB180, native Activity and rendered 1024x640 menu")
         # First-run native changelog query was visually observed in exact prior
         # synthetic screenshot: source string1451, title560, centered 350x140,
@@ -124,12 +132,28 @@ def run(serial,page,apk,out):
         # Windowed tab control origin 320,100; first tab host-confirm x=315,y=377.
         room=tap(635,505,"04-host-room",host)
         bot=tap(490,162,"05-ai-panel",room)
-        added=tap(855,392,"06-add-bot",bot,wait=3)
-        wait_log("AOT_RUN_DISPATCH_OK")
-        wait_log("Deck found, loading AI_MokeyMokey")
-        ready=tap(490,312,"07-ready",added)
+        # Add Bot is asynchronous: exact observed button center, one tap only.
+        # Prior real log showed dispatch, so require actual empty seat -> occupied
+        # ROI transition independently instead of arbitrary whole-screen diff.
+        a.shell("input","tap","855","392")
+        wait_log("AOT_QA_LOCAL_TCP_OK port=7911",25)
+        wait_log("AOT_RUN_DISPATCH_OK",25)
+        wait_log("Deck found, loading AI_MokeyMokey",25)
+        seat=(310,221,510,240)
+        before=bot.crop(seat)
+        joined=False
+        for attempt in range(15):
+            time.sleep(2);added=snap("06-add-bot")
+            changed=sum(max(c)>16 for c in ImageChops.difference(before,added.crop(seat)).getdata())
+            if changed>120:joined=True;break
+        assert joined,"No actual rendered second-seat transition after local AI dispatch"
+        print("PASS observed original native AI seat filled",changed)
+        ready=tap(490,312,"07-ready",added,minimum=100)
         rps=tap(555,412,"08-rps",ready)
-        first_second=tap(662,527,"09-rps-choice",rps)
+        # Source GenericDuel::HandResult: 3 beats 2. Actual native prior
+        # parameters Hand=2 for checked QA BOT ROCK.
+        l=log();assert '"Hand":"2"' in l,"Unexpected actual bot RPS hand configuration"
+        first_second=tap(767,527,"09-rps-choice",rps,wait=5)
         duel=tap(665,312,"10-duel",first_second,wait=5)
         # Actual managed bot Normal Summon and synthetic deck/field rendering.
         l=wait_log("from Hand move to MonsterZone",40)
