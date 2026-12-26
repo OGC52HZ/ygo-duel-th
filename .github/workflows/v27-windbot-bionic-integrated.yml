@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7d9cd1e87c134c64b875a47cd5036190d2b7e84e
+          ref: ffadf94c49f59654554fef5cadc8fa761fa0c839
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -105,7 +105,7 @@ jobs:
           python3 tools/patch_replay.py upstream
           python3 tools/patch_surrender_guard.py upstream
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision 7d9cd1e87c134c64b875a47cd5036190d2b7e84e
+          python3 tools/patch_diagnostics.py upstream --source-revision ffadf94c49f59654554fef5cadc8fa761fa0c839
           python3 tools/patch_picture_import.py upstream
           python3 tools/patch_asset_repair.py --self-test
           python3 tools/patch_asset_repair.py upstream
@@ -219,7 +219,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           command -v adb
           emu="$ANDROID_HOME/emulator/emulator"
-          "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
+          "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
           emu_pid=$!
           trap 'grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
           sleep 5
@@ -239,6 +239,7 @@ jobs:
           adb -s emulator-5554 shell wm density
           {
             printf 'API='; adb -s emulator-5554 shell getprop ro.build.version.sdk
+            adb -s emulator-5554 shell cat /proc/meminfo | head -3
             printf 'ABI='; adb -s emulator-5554 shell getprop ro.product.cpu.abilist
             printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE || adb -s emulator-5554 shell getconf PAGE_SIZE || echo unknown
             printf 'FINGERPRINT='; adb -s emulator-5554 shell getprop ro.build.fingerprint
