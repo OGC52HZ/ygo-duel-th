@@ -133,7 +133,11 @@ jobs:
           import pathlib
           p=pathlib.Path("upstream/build.gradle");s=p.read_text();old="\t\tmavenCentral()\n\t\tgoogle()"
           assert s.count(old)==2
-          p.write_text(s.replace(old,"\t\tgoogle()\n\t\tmavenCentral()"))
+          s=s.replace(old,"\t\tgoogle()\n\t\tmavenCentral()")
+          anchor="useLegacyPackaging = true"
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+'\n            keepDebugSymbols += ["**/*.so"]')
+          p.write_text(s)
           PY
           if ! (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace) 2>&1 | tee qa-evidence/gradle.txt; then
             grep -q '429\|Too Many Requests' qa-evidence/gradle.txt || exit 1
