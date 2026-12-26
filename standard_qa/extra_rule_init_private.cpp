@@ -93,6 +93,7 @@ int main(int argc,char**argv){
   if(argc!=3&&argc!=4)return 2;
   const bool advance=argc==4&&std::string(argv[3])=="--advance-one";
   const bool toMain=argc==4&&std::string(argv[3])=="--advance-main";
+  const bool toTurn2=argc==4&&std::string(argv[3])=="--advance-turn2";
   Fixture f;if(!loadFixture(argv[1],f)){std::cerr<<"fixture failed\n";return 2;}
   State s{&f,(uint32_t)std::stoul(argv[2])};
   OCG_DuelOptions o{};o.seed[0]=1;o.seed[1]=2;o.seed[2]=3;o.seed[3]=4;
@@ -173,9 +174,9 @@ int main(int argc,char**argv){
     std::cout<<(advanced?"ADVANCE_PASS":"ADVANCE_UNVERIFIED")<<" rule="<<s.rule<<" first_prompt="<<first<<" next_status="<<nextStatus<<" next_message="<<nextLast<<" next_frames="<<nextFrames<<" logs_error="<<s.errors<<" retry="<<nextRetry<<" malformed="<<nextMalformed<<" missing_scripts="<<s.missingScripts<<"\n";
     if(!advanced)pass=false;
   }
-  if(toMain&&pass&&s.rule){
+  if((toMain||toTurn2)&&pass&&s.rule){
     int msg=last, t=turns, phase=-1, finalStatus=status, selections=0;
-    auto prompt=firstPrompt; bool supported=true, bad=false, reached=false;
+    auto prompt=firstPrompt; bool supported=true, bad=false, reached=false,summonAttempt=false,endChosen=false,summonObserved=false;
     auto optionalOkay=[&](){
       if(s.failedLoads)return false;
       for(auto& n:s.missingNames){
@@ -186,14 +187,21 @@ int main(int argc,char**argv){
         auto i=f.cards.find((uint32_t)id);if(i==f.cards.end()||i->second.data.type!=(TYPE_MONSTER|TYPE_NORMAL))return false;
       }return true;
     };
-    const int boundedLimit=s.rule==511005093?160:32;
+    const int boundedLimit=s.rule==511005093?180:(toTurn2?64:32);
     for(int step=0;step<boundedLimit&&!bad;step++){
       // No arbitrary action after first main command prompt.
-      if(msg==MSG_SELECT_IDLECMD&&t>=1){reached=true;break;}
+      if(msg==MSG_SELECT_IDLECMD&&t>=(toTurn2?2:1)){reached=true;break;}
       if(finalStatus!=OCG_DUEL_STATUS_AWAITING||prompt.size()<2||prompt[1]>1){supported=false;break;}
       auto rd32=[&](size_t off){uint32_t v=0;memcpy(&v,prompt.data()+off,4);return v;};
-      std::vector<uint32_t> response;
-      if(msg==MSG_SELECT_YESNO&&prompt.size()==10)response={1};
+      std::vector<uint32_t> response;std::vector<uint8_t> raw;
+      if(toTurn2&&msg==MSG_SELECT_IDLECMD&&t==1){
+        // Parse only normal summon count / end availability from actual original idle prompt.
+        size_t off=2;uint32_t summonCount=0;bool ok=true;
+        for(int j=0;j<6&&ok;j++){if(off+4>prompt.size()){ok=false;break;}auto count=rd32(off);off+=4;if(j==0)summonCount=count;size_t each=6+(j==2?1:4)+(j==5?9:0);if(count>512||count>(prompt.size()-off)/each){ok=false;break;}off+=size_t(count)*each;}
+        if(ok&&off+3==prompt.size()){bool endAvailable=prompt[off+1]!=0;if(!summonAttempt&&summonCount>0){response={0};summonAttempt=true;}else if(endAvailable){response={7};endChosen=true;}}
+      }else if(toTurn2&&msg==MSG_SELECT_PLACE&&prompt.size()==7&&prompt[2]==1){
+        auto mask=rd32(3);for(unsigned j=0;j<5;j++)if(!(mask&(1u<<j))){raw={prompt[1],LOCATION_MZONE,(uint8_t)j};break;}
+      }else if(msg==MSG_SELECT_YESNO&&prompt.size()==10)response={1};
       else if(msg==MSG_SELECT_EFFECTYN&&prompt.size()>=10)response={1};
       else if(msg==MSG_SELECT_OPTION&&prompt.size()>=3&&prompt[2]>0)response={0};
       else if(msg==MSG_SELECT_CARD&&prompt.size()>=15){auto min=rd32(3),max=rd32(7),count=rd32(11);if(min<=max&&max<=count&&count<=4096){response={0,min};for(uint32_t i=0;i<min;i++)response.push_back(i);}}
@@ -210,19 +218,19 @@ int main(int argc,char**argv){
         bool same=true;for(size_t j=0;j<expected.size();j++){uint64_t op=0;memcpy(&op,prompt.data()+3+8*j,8);same&=op==expected[j];}
         if(same)for(const auto& [id,card]:f.cards){if(!card.data.alias&&(card.data.type&0x10000000u)&&(card.data.type&TYPE_FIELD)){response={id};break;}}
       }
-      if(response.empty()){supported=false;break;}
-      OCG_DuelSetResponse(g.d,response.data(),uint32_t(response.size()*sizeof(uint32_t)));selections++;
+      if(response.empty()&&raw.empty()){supported=false;break;}
+      if(!raw.empty())OCG_DuelSetResponse(g.d,raw.data(),uint32_t(raw.size()));else OCG_DuelSetResponse(g.d,response.data(),uint32_t(response.size()*sizeof(uint32_t)));selections++;
       for(int k=0;k<2000;k++){
         finalStatus=OCG_DuelProcess(g.d);uint32_t n=0;auto b=(const uint8_t*)OCG_DuelGetMessage(g.d,&n);
         while(n){if(n<4||!b){bad=true;break;}uint32_t len;memcpy(&len,b,4);b+=4;n-=4;if(!len||len>n){bad=true;break;}
-          msg=*b;prompt.assign(b,b+len);if(msg==MSG_NEW_TURN)t++;if(msg==MSG_NEW_PHASE&&len>=3){uint16_t v;memcpy(&v,b+1,2);phase=v;}if(msg==MSG_RETRY)bad=true;b+=len;n-=len;
+          msg=*b;prompt.assign(b,b+len);if(msg==MSG_NEW_TURN)t++;if(msg==MSG_NEW_PHASE&&len>=3){uint16_t v;memcpy(&v,b+1,2);phase=v;}if(msg==MSG_RETRY)bad=true;if(msg==MSG_SUMMONED&&summonAttempt)summonObserved=true;b+=len;n-=len;
         }
         if(bad||s.errors||s.missingData||!optionalOkay()||finalStatus==OCG_DUEL_STATUS_AWAITING||finalStatus==OCG_DUEL_STATUS_END)break;
       }
       if(s.errors||s.missingData||!optionalOkay())bad=true;
     }
-    bool ready=reached&&t==1&&phase==PHASE_MAIN1&&!bad&&supported&&optionalOkay()&&s.expectedScriptOnly==(s.rule==777777777?1u:0u);
-    std::cout<<(ready?"MAIN_GATE_PASS":"MAIN_GATE_UNVERIFIED")<<" rule="<<s.rule<<" choices="<<selections<<" turn="<<t<<" phase="<<phase<<" last_message="<<msg<<" status="<<finalStatus<<" logs_error="<<s.errors<<" failed_loads="<<s.failedLoads<<" unexpected_data="<<s.missingData<<" optional_only="<<optionalOkay()<<" supported="<<supported<<" bad="<<bad<<"\n";
+    bool ready=reached&&t==(toTurn2?2:1)&&(!toTurn2||endChosen)&&phase==PHASE_MAIN1&&!bad&&supported&&optionalOkay()&&s.expectedScriptOnly==(s.rule==777777777?1u:0u);
+    std::cout<<(toTurn2?(ready?"TURN2_GATE_PASS":"TURN2_GATE_UNVERIFIED"):(ready?"MAIN_GATE_PASS":"MAIN_GATE_UNVERIFIED"))<<" rule="<<s.rule<<" choices="<<selections<<" turn="<<t<<" phase="<<phase<<" last_message="<<msg<<" status="<<finalStatus<<" logs_error="<<s.errors<<" failed_loads="<<s.failedLoads<<" unexpected_data="<<s.missingData<<" optional_only="<<optionalOkay()<<" supported="<<supported<<" bad="<<bad<<" summon_attempt="<<summonAttempt<<" summon_observed="<<summonObserved<<" end_chosen="<<endChosen<<"\n";
     if(!ready)pass=false;
   }
   for(auto& n:s.missingNames)std::cerr<<"missing script "<<n<<"\n";
