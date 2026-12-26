@@ -26,7 +26,17 @@ cat > "$windbot/net8/Directory.Build.props" <<'XML'
   </PropertyGroup>
 </Project>
 XML
-test "$(dotnet --version)" = 10.0.405
+# Hosted runner may also have a newer SDK. Pin resolution in this disposable
+# checkout rather than letting the default highest installed SDK be selected.
+dotnet --list-sdks
+test ! -e "$root/global.json"
+cat > "$root/global.json" <<'JSON'
+{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}
+JSON
+cd "$root"
+selected_sdk="$(dotnet --version)"
+echo "Selected exact SDK: $selected_sdk"
+test "$selected_sdk" = 10.0.405
 export PATH="$llvm:$PATH"
 timeout 12m dotnet publish "$windbot/net8/WindBotAndroidAot.csproj" -c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$RUNNER_TEMP/windbot-modern"
 echo "fb4e67c8ff22210e1451722820b8e55454cdf8df5593a988347727befecb8a6a  $RUNNER_TEMP/windbot-modern/Windbot.so" | sha256sum -c -
