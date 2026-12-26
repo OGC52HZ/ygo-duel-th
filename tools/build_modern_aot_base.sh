@@ -60,7 +60,24 @@ mkdir -p "$root/qa-evidence"
 printf "%s\n" "$first_hash" > "$root/qa-evidence/aot-rebuild-sha256.txt"
 "$llvm/llvm-readelf" -h -l -d "$RUNNER_TEMP/windbot-modern/Windbot.so"
 "$llvm/llvm-nm" -D --defined-only "$RUNNER_TEMP/windbot-modern/Windbot.so"
-curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 90 'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' -o "$RUNNER_TEMP/sqlite-android.nupkg"
+# Bounded retry from official NuGet endpoints only; exact package digest required.
+sqlite_pkg="$RUNNER_TEMP/sqlite-android.nupkg"
+sqlite_ok=0
+for sqlite_url in \
+  'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' \
+  'https://www.nuget.org/api/v2/package/SQLitePCLRaw.lib.e_sqlite3.android/2.1.14'; do
+  for attempt in 1 2; do
+    if curl --fail --silent --show-error --location --retry 1 --retry-delay 4 --max-time 60 "$sqlite_url" -o "$sqlite_pkg.partial"; then
+      echo "ca0abf7f28d6559c8cf7b767a70ef6ec2109cb9bdd93dfe6266c65d893788fdf  $sqlite_pkg.partial" | sha256sum -c -
+      mv "$sqlite_pkg.partial" "$sqlite_pkg"
+      sqlite_ok=1
+      break
+    fi
+    sleep 8
+  done
+  test "$sqlite_ok" = 0 || break
+done
+test "$sqlite_ok" = 1
 python3 - "$RUNNER_TEMP/sqlite-android.nupkg" "$libs/libe_sqlite3.so" <<'PY'
 import sys,zipfile,hashlib,io,pathlib,struct
 data=pathlib.Path(sys.argv[1]).read_bytes()
