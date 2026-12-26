@@ -28,3 +28,13 @@ Checked 2026-12-25. Recovery branch only; `main` is unchanged.
 - [ ] Final release signing, SHA-256, checksums, reproducible source/build instructions, and exact final acceptance report. Do not distribute a known-incomplete QA build as final.
 
 The release decision must be based on the same signed artifact that passed acceptance, not on an independently built fixture, source compilation alone, or extrapolation from partial card/feature tests. Record the device/API/ABI, artifact digest, test inputs, outcome and evidence for each acceptance run. Change one test variable at a time; distinguish emulator/physical behavior, network conditions, data version and resource payload.
+
+### APK migration preflight (read-only)
+
+Run `python tools/apk_identity_preflight.py --self-test` for synthetic identity-policy checks. For actual APK comparison, use:
+
+~~~sh
+python tools/apk_identity_preflight.py --build-tools "$ANDROID_SDK_ROOT/build-tools/36.0.0" --old /path/to/old.apk --new /path/to/new.apk
+~~~
+
+The tool uses local SDK `aapt` and `apksigner`, calculates both artifact digests, and outputs only identity and policy classification. `--require-upgrade` exits nonzero unless the new version is a higher-version same-ID same-certificate candidate. Keep private APKs and results local. A candidate classification is not proof of installability or user-data preservation; signing lineage is not certified by this tool. Distinct IDs require side-by-side migration rather than in-place upgrade. Retain the old installation and verify selected deck/replay files after transfer.
