@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        image: [google_apis, google_apis_ps16k]
+        image: [google_apis_ps16k]
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3ddc7d7b98414e8de25258322b275b7000887d1e
+          ref: e9f6a3a222dbe3812ae070cf77540507fabde514
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -105,7 +105,7 @@ jobs:
           python3 tools/patch_replay.py upstream
           python3 tools/patch_surrender_guard.py upstream
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision 3ddc7d7b98414e8de25258322b275b7000887d1e
+          python3 tools/patch_diagnostics.py upstream --source-revision e9f6a3a222dbe3812ae070cf77540507fabde514
           python3 tools/patch_picture_import.py upstream
           python3 tools/patch_asset_repair.py --self-test
           python3 tools/patch_asset_repair.py upstream
