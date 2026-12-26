@@ -107,6 +107,10 @@ cp "$upstream/deps/edopro/LICENSE" "$lic/EDOPro-client-LICENSE.txt"
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 60 https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/LICENSE.TXT -o "$lic/windbot/dotnet-LICENSE.txt"
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 60 https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/THIRD-PARTY-NOTICES.TXT -o "$lic/windbot/dotnet-THIRD-PARTY-NOTICES.txt"
 curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 60 https://raw.githubusercontent.com/dotnet/efcore/v10.0.16/LICENSE.txt -o "$lic/windbot/EFCore-LICENSE.txt"
+# Inspect the specific observed Android 11 translation compatibility instruction; diagnostic only.
+if ! timeout 180 python3 "$root/tools/diagnose_api30_simd_opcode.py" "$libs" --addr2line "$llvm/llvm-addr2line" | tee "$root/qa-evidence/api30-opcode-inventory.txt"; then
+  echo 'UNVERIFIED native opcode inventory diagnostic' | tee -a "$root/qa-evidence/api30-opcode-inventory.txt"
+fi
 # Preserve all new native bytes through Gradle.
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$upstream/local.properties"
 echo 'org.gradle.jvmargs=-Xmx4096M' >> "$upstream/gradle.properties"
