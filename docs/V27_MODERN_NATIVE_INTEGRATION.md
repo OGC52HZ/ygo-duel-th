@@ -13,3 +13,17 @@ Original client uses numeric uint16_t wire/replay code units, not C++ char16_t o
 [Second integrated run 51949632854](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51949632854), workflow commit `7c31e385714153bb758715adfc342bc1959d29e7` repeats rebuild with explicit traits and same true host comparison, then only if full native compile/link gates pass builds FFA and non-probe NativeAOT, signs internal code-only base, injects only generated 180-card local synthetic fixture and attempts original actual AI duel on API36 16KiB translated ARM64. Base and fixture native bytes verified against eight same-run compiled libraries, not historical old four SHA set. No binary artifact distributed. Pending at checkpoint.
 
 Experimental controls: actual source pins/compiled dependency bytes, same original client, known fixture, explicit modern NDK/API/ABI. Independent variable old unsupported vs new explicit traits/new source integration, dependent compiler/link output and native Android/UI behavior when available. Confounders old network/other libraries, modern libc++/NDK changes, translated runtime, actual content/physical hardware still untested. All release gates remain; do not deliver internal synthetic/code-only package as playable.
+
+
+## Second run observed full native source link PASS; AOT SDK gate stopped
+
+[Run 51949632854](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51949632854), job160618412331, step "Compile complete original native ARM64 client and inspect new linkage" **success**. All nine source replacement bytes verified anew, original recovery patch set and exact OFL Thai-Latin font applied. Host original/patched UTF16 regression passed. Actual modern NDK28 ARM64 original EDOPro client, asset copier and OCGCore compiled/linked, dynamic OpenAL DT_NEEDED and exact shared library verified, no shared C++ runtime. Actual all 16KiB LOAD and page-aligned RELRO:
+
+| Library | SHA-256 | GNU_RELRO end (decimal) |
+| --- | --- | ---: |
+| libEDOProClient.so | 50a9c679476e1b02a01c1564cbad4f8a77d21f15ebd756281804c08855aace10 | 15024128 |
+| libassetcopier.so | b528231e4ae48c663a108c0b3927a34dcead426a66c9047c196e4df483b14ed4 | 32768 |
+| libocgcore.so | f9c6531967a207332e976954dafb582731c4c9e77d9a9df974f12402a9d63060 | 1638400 |
+| libopenal.so | 43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8 | 2064384 |
+
+Actual native compiled optional FFA JNI also succeeded and dynamic dependencies only libdl/libm/libc, no original client/core or shared C++ dependency. However after WindBot source preparation the step exited before publish on the unprinted exact SDK version assertion; setup-dotnet did install 10.0.405, likely host selected another installed SDK by default. This is an inferred cause, not a measured selected version. No AOT APK sign/install/game runtime on this second run; compile success is not complete gameplay. Text-only artifact17912774093. Fix commit `ad811e30e0faf35c866adf81b946159b080f4024` explicitly creates disposable root global.json SDK10.0.405 rollForward=disable, prints observed selected version and validates; workflow retry `ac55b7e8608ff38a4b81be566753b1ac79772454`. All final release gates remain.
