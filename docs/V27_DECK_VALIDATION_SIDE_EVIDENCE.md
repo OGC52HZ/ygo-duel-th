@@ -47,3 +47,7 @@ afdb8f26f181252993f6460526964c8873cf8254cb5f7ce823994fa8ea131abb baseline.log
 ```
 
 No executable, APK, user card data or generated private input committed. Add Next gate: exact native build integration, two fresh original local TCP matches (2–0 and 2–1), actual side-ready and SIDEERROR packet assertions, player-order response and final result, then true Android device UI. No feature-complete claim.
+
+## 2026-12-26 Android compile-only integration
+
+Run [51942628944](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51942628944) of source-check workflow commit `55ef22fb65f3d2209df3ac6e4db8c6b9eef9a59d` passed both jobs. At actual pinned client checkout, the patch output and independent `sha256sum` gave `bcd127e0a12501bd20ab2c4f268bdc9f57d7b685b0ce55244b9b4f26e3137b6b`; NDK build log records `[arm64-v8a] Compile++ : EDOProClient <= deck_manager.cpp`, then linked and installed `libEDOProClient.so`. Gradle `BUILD SUCCESSFUL`, signed code-only APK inspection passed. The original DMGX launcher patch also ran before AAPT/Gradle. This verifies compilation/packaging, not startup/gameplay, new AOT runtime or full private resources. Old Mono/NDK21 compile-only target remains unsuitable as a final Android16 release. The general workflow now stores text evidence only, no APK. Actual controlled localhost Best-of-3 baseline/fixed CI [51943328337](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51943328337) is pending as of this checkpoint. Do not claim match pass until observed.
