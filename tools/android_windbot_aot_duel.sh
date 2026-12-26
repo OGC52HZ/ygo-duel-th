@@ -49,6 +49,10 @@ public class ControlActivity extends Activity {
             try {
                 String db1=copy("qa1.cdb"),db2=copy("qa2.cdb");
                 System.loadLibrary("wbcontrol");
+                try(java.net.Socket probe=new java.net.Socket()) {
+                    probe.connect(new java.net.InetSocketAddress("127.0.0.1",17911),5000);
+                    Log.i("DMGXWbControl","JAVA_LOOPBACK_TCP_CONNECT_OK");
+                }
                 String db3=copy("game.cdb"),deck=copy("seat2.ydk");
                 copy("Dialogs/QA.json");
                 org.json.JSONObject args=new org.json.JSONObject();
@@ -71,12 +75,41 @@ JAVA
 #include <dlfcn.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <errno.h>
+#include <stdint.h>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO,"DMGXWbControl",__VA_ARGS__)
+/* Disposable QA app only; capture runtime's synthetic stdout/stderr before any managed initialization. */
+static void *capture(void *arg) {
+ int fd=(int)(intptr_t)arg; char b[512];
+ ssize_t n;while((n=read(fd,b,sizeof(b)-1))>0){b[n]=0;LOG("MANAGED_OUTPUT %s",b);}
+ close(fd);return 0;
+}
+static int connect_control(void) {
+ int fd=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);
+ if(fd<0){LOG("NATIVE_LOOPBACK_SOCKET_FAILED errno=%d",errno);return -1;}
+ struct sockaddr_in addr={0};addr.sin_family=AF_INET;addr.sin_port=htons(17911);addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+ int r=connect(fd,(struct sockaddr *)&addr,sizeof(addr)),e=errno;
+ close(fd);if(r!=0){LOG("NATIVE_LOOPBACK_CONNECT_FAILED errno=%d",e);return -1;}
+ LOG("NATIVE_LOOPBACK_TCP_CONNECT_OK");return 0;
+}
+static int start_capture(void) {
+ int fds[2];if(pipe(fds)!=0)return -1;
+ if(dup2(fds[1],STDOUT_FILENO)<0||dup2(fds[1],STDERR_FILENO)<0)return -1;
+ close(fds[1]);setvbuf(stdout,0,_IONBF,0);setvbuf(stderr,0,_IONBF,0);
+ pthread_t t;if(pthread_create(&t,0,capture,(void *)(intptr_t)fds[0])!=0)return -1;
+ pthread_detach(t);LOG("MANAGED_CAPTURE_READY");return 0;
+}
 typedef int (*input_fn)(const char *,int);
 typedef int (*count_fn)(void);
 JNIEXPORT jint JNICALL Java_io_github_ogc52hz_dmgxwbcontrol_ControlActivity_run(JNIEnv *env,jclass cls,jstring dir,jstring db1,jstring db2,jstring db3,jstring launch) {
  (void)cls;
  LOG("NATIVE_CONTROL_ENTER page=%d",getpagesize());
+ if(connect_control()!=0)return 20;
+ if(start_capture()!=0)return 21;
  void *sql=dlopen("libe_sqlite3.so",RTLD_NOW|RTLD_LOCAL);
  if(!sql){LOG("SQLITE_DLOPEN_FAILED %s",dlerror());return 10;}
  LOG("SQLITE_DLOPEN_OK");
@@ -165,6 +198,7 @@ elif [ "$mode" = runtime ]; then
   adb install --no-streaming "$work/qa.apk"
   adb shell dumpsys package "$p" | grep 'primaryCpuAbi=arm64-v8a'
   adb reverse tcp:17911 tcp:17911
+  adb reverse --list
   python3 "$4/room_host_windbot_android.py" --binary "$5/client/bin/x64/release/ygoprodll" --room "$5/room" --fixture "$5/fixture" --package "$p"
   adb reverse --remove tcp:17911
   for n in $(seq 1 45); do
@@ -175,6 +209,8 @@ elif [ "$mode" = runtime ]; then
   done
   adb shell pidof "$p"
   grep -q "NATIVE_CONTROL_ENTER page=$expected" <<<"$logs"
+  grep -q JAVA_LOOPBACK_TCP_CONNECT_OK <<<"$logs"
+  grep -q NATIVE_LOOPBACK_TCP_CONNECT_OK <<<"$logs"
   grep -q AOT_DLOPEN_OK <<<"$logs"
   grep -q AOT_INIT_DATABASES_AND_BOT_CALL_OK <<<"$logs"
   grep -q 'AOT_DB1_RESULT 0 count=1' <<<"$logs"
