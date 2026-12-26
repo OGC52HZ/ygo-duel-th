@@ -20,8 +20,21 @@ new2=b"LOCAL_C_INCLUDES += $(LOCAL_PATH)/zlib $(LOCAL_PATH)/jpeglib $(LOCAL_PATH
 assert s.count(old1)==s.count(old2)==1
 p.write_bytes(s.replace(old1,new1).replace(old2,new2))
 PY
+# NDK r28 removes ALooper_pollAll. Official Android docs require pollOnce
+# and re-checking application state on wake. Preserve the two existing
+# >=0 event-drain loops and their outside state checks; negative returns
+# (callback/wake/timeout/error) exit the drain and re-evaluate state.
+python3 - "$source/source/Irrlicht/Android/CIrrDeviceAndroid.cpp" <<'PY'
+import pathlib,hashlib,sys
+p=pathlib.Path(sys.argv[1]);b=p.read_bytes()
+assert hashlib.sha256(b).hexdigest()=="f5f9b802cc7ee868ac47b11e2bb8f46cb11bc0c93892c884cf084fb07f69d4c5"
+assert b.count(b"ALooper_pollAll(")==2
+b=b.replace(b"ALooper_pollAll(",b"ALooper_pollOnce(")
+assert hashlib.sha256(b).hexdigest()=="845b5b19b2f4cac1124a18bf9036b1ecb9a2c242e9bb7315a9b7d3e31478ea69"
+p.write_bytes(b)
+PY
 git -C "$source" diff --check
-git -C "$source" diff -- source/Irrlicht/Android/jni/Android.mk > "$out/include-path.patch"
+git -C "$source" diff -- source/Irrlicht/Android/jni/Android.mk source/Irrlicht/Android/CIrrDeviceAndroid.cpp > "$out/include-path.patch"
 ndk="$sdk/ndk/28.2.13676358";llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 cd "$source/source/Irrlicht/Android"
 "$ndk/ndk-build" -j2 APP_ABI=arm64-v8a APP_PLATFORM=android-28 APP_STL=c++_static APP_CPPFLAGS=-std=gnu++14 APP_OPTIM=release NDEBUG=1 NDK_OUT="$out/obj" NDK_LIBS_OUT="$out/libs"
