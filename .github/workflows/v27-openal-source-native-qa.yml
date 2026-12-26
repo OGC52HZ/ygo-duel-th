@@ -107,6 +107,7 @@ jobs:
             if ! grep -F "PASS backend=$backend" "qa-evidence/runtime-$backend.txt"; then failed=1; fi
             if grep -F "FAIL backend=$backend" "qa-evidence/runtime-$backend.txt"; then failed=1; fi
             if ! grep -F 'guest_pages=16384' "qa-evidence/runtime-$backend.txt"; then failed=1; fi
+            if ! grep -F "guest ALSOFT_DRIVERS=$backend" "qa-evidence/runtime-$backend.txt"; then failed=1; fi
             if ! grep -F 'observed advancing sample offset=' "qa-evidence/runtime-$backend.txt"; then failed=1; fi
           done
           test "$failed" = 0
