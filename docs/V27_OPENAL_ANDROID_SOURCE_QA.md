@@ -18,3 +18,15 @@ The host sfAudio/fmt four-format test remains separately passing ([host evidence
 [Run 51943399204](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51943399204) completed failure as a whole because the null-driver control selected OpenSL instead of No Output. The production OpenSL case **passed**: JNI load and actual selected device OpenSL, OpenAL version `1.1 ALSOFT 1.20.1`, guest 16384-byte pages, observed advancing sample cursor 7056, play/pause/resume/stop, and independently persisted PASS marker. APK installed non-incrementally and translated ARM64 ABI verified. This is an actual Android emulator native audio-control result, not an acoustic speaker test and not a full game.
 
 Libopenal SHA-256 reproduced for the third build exactly `43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8`; JNI changed only for diagnostics, SHA `fe8020d3769a50b57d7658e876cded9d85aa88e1c3a981d83f6f3684678d3e37`. Null failure returned code 3 with exact observed OpenSL; likely Java-side environment did not propagate into translated guest runtime (hypothesis, not established). Fix commit `cece80dfa42870e5c01286f12948791bc096980e`: set and verify driver environment directly in native guest libc prior to first OpenAL API call, workflow retry `84d913029c10307abc881a906beb40bb27efe381`. Do not count full matrix pass until rerun.
+
+
+## Fourth run 18:56 ICT / 11:56 UTC — PASS both actual Android native control cases
+
+[CI run 51943914882](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51943914882), job 160600472927, completed success. Same source-built OpenAL library, SHA-256 again `43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8`; new JNI SHA-256 `f59a5d375922887cb8f45bae7cd3f2b099e63d7fc876667fd858e761e12dd1a9`; test APK SHA-256 `e524624121ebd50441e2c8dbcbd113f68b4ec5a9593700e2d4b247bba202f01d` (not distributed). Actual native guest setenv/getenv confirmed before first OpenAL API call. Both ARM64 native libraries passed 16KiB segment/RELRO, installed arm64-v8a on translated x86_64 Android36 16KiB.
+
+| Forced backend in guest | Observed device | Initial advancing cursor | Control result |
+| --- | --- | ---: | --- |
+| null | No Output | 2646 | PASS |
+| opensl | OpenSL | 882 | PASS |
+
+Both version 1.1 ALSOFT 1.20.1 and guest_pages=16384. Actual play/pause/resume/stop plus status-file/log result all passed. The earlier null mismatch was resolved by setting and verifying driver in guest C runtime; no audio stack modification required. Text-only diagnostic artifact 17911070713. The source-built OpenAL output is now a reproducible candidate for a future client integration, still separate from game sound-file decoding on Android, physical phone acoustic test, LGPL compliance/release readiness and full APK.
