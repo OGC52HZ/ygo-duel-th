@@ -2,7 +2,7 @@
 """Isolated experimental full EDOPro AOT bridge integration on disposable Android.
 Only generated normal-card fixtures; no external game server, protected assets, or OCR.
 """
-import argparse, hashlib, io, json, pathlib, sqlite3, struct, tempfile, time, zipfile
+import argparse, hashlib, io, json, pathlib, re, sqlite3, struct, tempfile, time, zipfile
 from copy import copy
 from PIL import Image, ImageChops
 import android_runtime_smoke as smoke
@@ -82,11 +82,11 @@ def run(serial,page,apk,out):
         img=Image.open(p).convert("RGB")
         assert img.size==(1024,640),f"Expected exact pinned canonical native viewport, got {img.size}"
         return img
-    def wait_log(marker,seconds=25):
+    def wait_log(marker,seconds=25,count=1):
         end=time.monotonic()+seconds
         while time.monotonic()<end:
             l=log()
-            if marker in l:return l
+            if l.count(marker)>=count:return l
             time.sleep(1)
         raise AssertionError("Expected runtime marker missing: "+marker)
     def tap(x,y,label,prev,wait=2,minimum=1000):
@@ -157,12 +157,29 @@ def run(serial,page,apk,out):
         duel=tap(665,312,"10-duel",first_second,wait=5)
         # Actual managed bot Normal Summon and synthetic deck/field rendering.
         l=wait_log("from Hand move to MonsterZone",40)
-        (out/"managed-bot.txt").write_text(l)
-        board=snap("11-bot-summon")
-        count=sum(g>190 and r<70 and b>130 for r,g,b in board.getdata())
-        assert count>300,"No cyan synthetic bot card rendering"
+        # Original Debug=true test-only logs actual two main phases (bot first,
+        # then host). Real prior final screenshots on both pages visibly showed
+        # turn2, 8000/8000, cyan opponent monster and magenta host six-card hand.
+        l=wait_log("(Go to Main1)",40,count=2)
+        board=snap("11-bot-summon-and-host-turn")
+        count=sum(g>190 and r<70 and b>130 for r,g,b in board.crop((620,220,715,295)).getdata())
+        hand=sum(r>200 and g<65 and b>135 for r,g,b in board.crop((410,495,900,610)).getdata())
+        assert count>300 and hand>10000,"No cyan opponent field monster/magenta host hand in actual duel"
         assert a.text("pidof",smoke.PKG)
-        print("PASS original native UI LAN/create/AI add/ready/start/RPS/duel, actual managed bot summon and cyan rendered card pixels",count)
+        print("PASS original native UI LAN/create/AI add/ready/start/RPS/duel, actual managed bot summon and completed first turn; cyan field pixels",count,"host hand",hand)
+        # Pinned wPhase parent x480,y310 and btnEP x320..370,y0..20;
+        # prior visually verified host turn2 rightmost phase button.
+        # End host's empty turn, let actual bot play Battle Phase.
+        tap(825,320,"12-host-end-turn",board,wait=2,minimum=100)
+        l=wait_log("direct attack!!",45)
+        l=wait_log("1 got damage , LifePoint left = ",45)
+        vals=[int(x) for x in re.findall(r"1 got damage , LifePoint left = (\\d+)",l)]
+        assert vals and min(vals)<8000,"Actual bot LP damage not verified"
+        wait_log("(Go to Main1)",45,count=4)
+        after=snap("13-bot-damage-and-next-turn")
+        assert a.text("pidof",smoke.PKG)
+        (out/"managed-bot.txt").write_text(log())
+        print("PASS integrated original local AI duel: actual managed bot direct attack, host LP values",vals,"and next host main phase. No real/private card or physical claim.")
     finally:
         (out/"integrated-aot-log.txt").write_text(log())
         a.debug_snapshot("integrated-aot-final")
