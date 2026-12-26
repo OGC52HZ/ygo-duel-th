@@ -80,8 +80,12 @@ static int load_status=-100;
 /* Synthetic fixture build only. Never enabled in a real/private release. */
 #include <stdio.h>
 static void *capture(void *arg){
- int fd=(int)(intptr_t)arg;char b[512];ssize_t n;
- while((n=read(fd,b,sizeof(b)-1))>0){b[n]=0;LOG("MANAGED_OUTPUT %s",b);}
+ int fd=(int)(intptr_t)arg;char b[512],line[1024];ssize_t n;size_t pos=0;
+ while((n=read(fd,b,sizeof(b)))>0)for(ssize_t i=0;i<n;i++){
+   if(b[i]=='\n'||pos==sizeof(line)-1){line[pos]=0;LOG("MANAGED_OUTPUT %s",line);pos=0;}
+   if(b[i]!='\n')line[pos++]=b[i];
+ }
+ if(pos){line[pos]=0;LOG("MANAGED_OUTPUT %s",line);}
  close(fd);return 0;
 }
 static int start_capture(void){
