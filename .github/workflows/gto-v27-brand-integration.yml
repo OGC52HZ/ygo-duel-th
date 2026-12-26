@@ -185,7 +185,6 @@ jobs:
           python3 tools/patch_diagnostics.py upstream --source-revision "$(git rev-parse HEAD)"
           python3 tools/patch_picture_import.py upstream
           python3 tools/patch_asset_repair.py upstream
-          python3 tools/patch_dmgx_icon.py android upstream
           mkdir -p "$RUNNER_TEMP/noto-deb" qa-evidence/font upstream/src/main/assets/defaults upstream/src/main/assets/update
           touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
           curl --fail --retry 4 --location https://deb.debian.org/debian/pool/main/f/fonts-noto/fonts-noto-core_20201225-2_all.deb -o "$RUNNER_TEMP/noto.deb"
