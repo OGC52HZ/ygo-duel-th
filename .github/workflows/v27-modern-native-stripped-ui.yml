@@ -1,0 +1,307 @@
+name: V27 strip-debug candidate original Android 16 UI regression (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-modern-native-stripped-ui.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      OS_NAME: linux
+      USE_BUNDLED_FONT: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro-android
+          ref: 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+          path: upstream
+          sparse-checkout: |
+            /LICENSE
+            /COPYING
+            /.gitmodules
+            /jni/
+            /deps/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+            /gradlew
+            /gradle/
+            /src/main/AndroidManifest.xml
+            /src/main/java/
+            /src/main/res/
+            !/src/main/res/raw/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro
+          ref: a56b9bbb4b28ead5b69f2faf0040d35f9314982a
+          path: upstream/deps/edopro
+          sparse-checkout: |
+            /LICENSE
+            /COPYING
+            /.gitmodules
+            /gframe/
+            /notices/
+            /ocgcore
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          path: upstream/deps/edopro/ocgcore
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kcat/openal-soft
+          ref: f5e0eef34db3a3ab94b61a2f99f84f078ba947e7
+          path: deps-openal
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xiph/ogg
+          ref: bada45718453ac27b56773ae663f7e65112f6a6e
+          path: deps-ogg
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xiph/vorbis
+          ref: d22c3ab5f633460abc2532feee60ca0892134cbf
+          path: deps-vorbis
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xiph/flac
+          ref: f764434a39e8a8715d5871bb263189e5a7298280
+          path: deps-flac
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/irrlicht1-8-4
+          ref: 2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5
+          path: deps-irr
+          sparse-checkout: |
+            /LICENSE
+            /COPYING
+            /include/
+            /source/Irrlicht/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: DuelingDomain/dueling-domain-engine
+          ref: 1e6940f98bc866483bb5dc6dabf7648849ac97e8
+          path: candidate
+          sparse-checkout: |
+            /packages/duel-server/domain-core/patches/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: efc21aa433b88cd35b7c37db4072a35c58d9d435
+          path: candidate-core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lua/lua
+          ref: 75ea9ccbea7c4886f30da147fb67b693b2624c26
+          path: candidate-lua
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: freetype/freetype
+          ref: fbbcf50367403a6316a013b51690071198962920
+          path: deps-ft
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libevent/libevent
+          ref: 4c908dde58ef780eeefcc9df4db3063ca62ea862
+          path: deps-event
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reproduce tested original source dependency candidates without distribution
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          test "$(git -C upstream rev-parse HEAD)" = 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+          test "$(git -C upstream/deps/edopro rev-parse HEAD)" = a56b9bbb4b28ead5b69f2faf0040d35f9314982a
+          test "$(git -C upstream/deps/edopro/ocgcore rev-parse HEAD)" = 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          test "$(git -C upstream/deps/edopro/ocgcore/lua/src rev-parse HEAD)" = 6e22fedb74cf0c9b6656e9fce8b7331db847c605
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" || test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg)
+          bash qa/openal_android/build.sh deps-openal "$ANDROID_HOME" "$RUNNER_TEMP/openal-qa" 2>&1 | tee qa-evidence/openal-build.log
+          bash qa/sfaudio_android/build.sh upstream upstream/deps/edopro deps-ogg deps-vorbis deps-flac "$RUNNER_TEMP/openal-qa" "$ANDROID_HOME" "$RUNNER_TEMP/sfaudio-qa" 2>&1 | tee qa-evidence/sfaudio-build.log
+          bash qa/irr_android/build.sh deps-irr "$ANDROID_HOME" "$RUNNER_TEMP/irr-qa" 2>&1 | tee qa-evidence/irr-build.log
+          bash qa/sqlite_android/build.sh "$ANDROID_HOME" "$RUNNER_TEMP/sqlite-qa" 2>&1 | tee qa-evidence/sqlite-build.log
+          python3 tools/patch_source_dependency_wiring.py upstream "$RUNNER_TEMP/sfaudio-qa" "$RUNNER_TEMP/irr-qa" "$RUNNER_TEMP/sqlite-qa" | tee qa-evidence/wiring.log
+          python3 tests/test_ftevent_source_wiring.py
+          bash qa/ft_event_android/build.sh deps-ft deps-event "$ANDROID_HOME" "$RUNNER_TEMP/ftevent-qa" 2>&1 | tee qa-evidence/ftevent-build.log
+          python3 tools/patch_ftevent_source_wiring.py upstream deps-ft deps-event "$RUNNER_TEMP/ftevent-qa" | tee qa-evidence/ftevent-wiring.log
+          mkdir -p upstream/src/main/assets/licenses/source-built-ftevent
+          cp -a "$RUNNER_TEMP/ftevent-qa/assets/licenses/." upstream/src/main/assets/licenses/source-built-ftevent/
+
+      - name: Integrate pinned original recovery fixes and OFL Thai-Latin font
+        run: |
+          set -euo pipefail
+          python3 tools/patch_client_looper.py upstream
+          g++ -std=c++17 -O2 -I upstream/deps/edopro/gframe tests/test_bufferio_utf16.cpp -o "$RUNNER_TEMP/bufferio-original"
+          "$RUNNER_TEMP/bufferio-original" | tee qa-evidence/bufferio-original.log
+          python3 tools/patch_client_utf16_traits.py upstream
+          g++ -std=c++17 -O2 -DDMGX_NEW_TRAITS -I upstream/deps/edopro/gframe tests/test_bufferio_utf16.cpp -o "$RUNNER_TEMP/bufferio-patched"
+          "$RUNNER_TEMP/bufferio-patched" | tee qa-evidence/bufferio-patched.log
+          cmp qa-evidence/bufferio-original.log qa-evidence/bufferio-patched.log
+          python3 tools/patch_side_multiset.py upstream
+          python3 tools/patch_startup.py upstream
+          python3 tools/patch_storage.py upstream
+          python3 tools/patch_native_extract.py upstream
+          python3 tools/patch_voice.py upstream
+          python3 tools/patch_replay.py upstream
+          python3 tools/patch_surrender_guard.py upstream
+          python3 ffa/install-module.py upstream
+          python3 tools/patch_diagnostics.py upstream --source-revision "$(git rev-parse HEAD)"
+          python3 tools/patch_picture_import.py upstream
+          python3 tools/patch_asset_repair.py upstream
+          python3 tools/patch_dmgx_icon.py android upstream
+          mkdir -p "$RUNNER_TEMP/noto-deb" qa-evidence/font upstream/src/main/assets/defaults upstream/src/main/assets/update
+          touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
+          curl --fail --retry 4 --location https://deb.debian.org/debian/pool/main/f/fonts-noto/fonts-noto-core_20201225-2_all.deb -o "$RUNNER_TEMP/noto.deb"
+          echo "97978d09b68445fcf85342b106cd2e812d7813e3d5626f9884a5f344c3a55973  $RUNNER_TEMP/noto.deb" | sha256sum -c -
+          dpkg-deb --fsys-tarfile "$RUNNER_TEMP/noto.deb" | tar -x -C "$RUNNER_TEMP/noto-deb" ./usr/share/fonts/truetype/noto/NotoSans-Regular.ttf ./usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf ./usr/share/doc/fonts-noto-core/copyright
+          python3 -m venv "$RUNNER_TEMP/fonttools-venv"
+          "$RUNNER_TEMP/fonttools-venv/bin/python" -m pip install --disable-pip-version-check 'fonttools==4.61.1'
+          "$RUNNER_TEMP/fonttools-venv/bin/python" tools/patch_bundled_thai_font.py upstream "$RUNNER_TEMP/noto-deb" qa-evidence/font
+          git -C upstream diff --check
+          git -C upstream/deps/edopro diff --check
+          git -C upstream diff -- jni/Android.mk deps/sfAudio/Android.mk deps/freetype/Android.mk deps/libevent/Android.mk > qa-evidence/wiring.patch
+      - name: Compile original native ARM64 client with matching source-built font/event headers
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          (cd upstream && "$ndk/ndk-build" -j2 APP_ABI=arm64-v8a APP_PLATFORM=android-28 APP_STL=c++_static APP_OPTIM=release APP_STRIP_MODE=none APP_LDFLAGS='-Wl,-z,max-page-size=16384,-z,common-page-size=16384') 2>&1 | tee qa-evidence/native-client-build.log
+          llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for lib in libEDOProClient.so libassetcopier.so libocgcore.so libopenal.so; do
+            test -f "upstream/libs/arm64-v8a/$lib"
+            "$llvm/llvm-readelf" -d "upstream/libs/arm64-v8a/$lib" > "qa-evidence/$lib.dynamic.txt"
+            sha256sum "upstream/libs/arm64-v8a/$lib"
+          done
+          grep -F 'Shared library: [libopenal.so]' qa-evidence/libEDOProClient.so.dynamic.txt
+          grep -F 'Shared library: [libocgcore.so]' qa-evidence/libEDOProClient.so.dynamic.txt
+          ! grep -F '[libc++_shared.so]' qa-evidence/*.dynamic.txt
+          echo "43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8  upstream/libs/arm64-v8a/libopenal.so" | sha256sum -c -
+          python3 - <<'PY' | tee qa-evidence/final-structural.txt
+          import pathlib,hashlib,struct,re
+          root=pathlib.Path("upstream/libs/arm64-v8a")
+          names={p.name for p in root.glob("*.so")}
+          assert names=={"libEDOProClient.so","libassetcopier.so","libocgcore.so","libopenal.so"},names
+          for p in sorted(root.glob("*.so")):
+              b=p.read_bytes();assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==183
+              off=struct.unpack_from("<Q",b,32)[0];ents,num=struct.unpack_from("<HH",b,54)
+              ph=[struct.unpack_from("<IIQQQQQQ",b,off+i*ents) for i in range(num)]
+              assert all(x[-1]>=16384 for x in ph if x[0]==1),p
+              relro=[x[3]+x[6] for x in ph if x[0]==0x6474e552]
+              assert relro and all(end%16384==0 for end in relro),(p,relro)
+              print("PASS",p.name,hashlib.sha256(b).hexdigest(),"LOAD>=16KiB RELRO",relro)
+          cpp=pathlib.Path("upstream/deps/edopro/gframe/CGUITTFont/bundled_font.cpp").read_text()
+          font=bytes(int(x) for x in re.findall(r"\d+",cpp.split("= {",1)[1].split("};",1)[0]))[:-1]
+          assert hashlib.sha256(font).hexdigest()=="b69953e421b7e20ac633214ea248c80f154e7f575beb97886ea00f419e69c939"
+          assert font in (root/"libEDOProClient.so").read_bytes()
+          print("PASS OFL Thai-Latin font embedded; full app/physical test NOT performed")
+          PY
+      - name: Rebuild optional FFA and independently repeat pinned AOT build, assemble internal code-only base
+        run: |
+          set -euo pipefail
+          bash tools/build_modern_aot_base.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
+      - name: Generate original native UI and AI fixture, sign with disposable QA key
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -c 'import PIL;print(PIL.__version__)' || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil)
+          apk=upstream/build/outputs/apk/debug/EDOPro-debug.apk
+          stripped="$RUNNER_TEMP/STRIPPED_CODE_BASE_NOT_FINAL_unsigned.apk"
+          llvm_strip="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          python3 tools/strip_native_base_qa.py --base "$apk" --out "$stripped" --report qa-evidence/strip-report.json --llvm-strip "$llvm_strip"
+          /usr/bin/python3 tools/android_windbot_stripped_qa.py "$apk" "$stripped" qa-evidence/strip-report.json "$RUNNER_TEMP/fixture-unsigned.apk" "$RUNNER_TEMP/stripped-native" | tee qa-evidence/fixture-prepare.txt
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/zipalign" -f -P 16 4 "$RUNNER_TEMP/fixture-unsigned.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          keytool -genkeypair -keyalg RSA -keysize 2048 -validity 7 -alias synthetic-ci -keystore "$RUNNER_TEMP/synthetic.jks" -storepass synthetic-test-only -keypass synthetic-test-only -dname 'CN=Disposable modern synthetic QA' >/dev/null
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/synthetic.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out "$RUNNER_TEMP/fixture.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          "$bt/apksigner" verify --verbose "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-signature.txt
+          "$bt/zipalign" -c -P 16 4 "$RUNNER_TEMP/fixture.apk"
+          sha256sum "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-sha.txt
+      - name: Prepare standard free Android 16 16KiB translated emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-36;google_apis_ps16k;x86_64"
+          yes | "$sdk/sdkmanager" --install "emulator" "$image" || test -f "$ANDROID_HOME/system-images/android-36/google_apis_ps16k/x86_64/system.img"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/modern-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$sdk/avdmanager" create avd --force --name DMGX_MODERN_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_MODERN_QA.avd"
+          test -f "$ANDROID_AVD_HOME/DMGX_MODERN_QA.ini"
+      - name: Test actual original native UI and local non-probe AOT bot duel
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -avd DMGX_MODERN_QA -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/modern-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/modern-emulator.log" | tail -40 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$emu_pid"
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size 1024x640
+          adb -s emulator-5554 shell wm density 160
+          {
+            adb -s emulator-5554 shell getprop ro.build.version.sdk
+            adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+            adb -s emulator-5554 shell getconf PAGE_SIZE
+            adb -s emulator-5554 shell getprop ro.build.fingerprint
+            echo 'Translated ARM64, NOT physical phone'
+          } | tee qa-evidence/boot.txt
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 36
+          test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+          /usr/bin/python3 -u tools/android_windbot_modern_qa.py run --serial emulator-5554 --api 36 --page 16384 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence 2>&1 | tee qa-evidence/modern-ui-runtime.txt
+      - name: Preserve source and build logs only, no native binary or APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: V27-strip-debug-original-UI-evidence-only
+          path: qa-evidence/
+          retention-days: 2
+          if-no-files-found: warn
