@@ -58,7 +58,7 @@ mkdir -p "$root/qa-evidence"
 printf "%s\n" "$first_hash" > "$root/qa-evidence/aot-rebuild-sha256.txt"
 "$llvm/llvm-readelf" -h -l -d "$RUNNER_TEMP/windbot-modern/Windbot.so"
 "$llvm/llvm-nm" -D --defined-only "$RUNNER_TEMP/windbot-modern/Windbot.so"
-curl --fail --silent --show-error --location --max-time 90 'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' -o "$RUNNER_TEMP/sqlite-android.nupkg"
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 90 'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' -o "$RUNNER_TEMP/sqlite-android.nupkg"
 python3 - "$RUNNER_TEMP/sqlite-android.nupkg" "$libs/libe_sqlite3.so" <<'PY'
 import sys,zipfile,hashlib,io,pathlib,struct
 data=pathlib.Path(sys.argv[1]).read_bytes()
@@ -85,9 +85,9 @@ cp -a "$RUNNER_TEMP/sqlite-qa/assets/licenses/." "$lic/source-built-sqlite/"
 cp "$windbot/LICENSE" "$windbot/COPYING" "$lic/windbot/"
 cp "$upstream/LICENSE" "$lic/EDOPro-Android-LICENSE.txt"
 cp "$upstream/deps/edopro/LICENSE" "$lic/EDOPro-client-LICENSE.txt"
-curl --fail --silent --show-error --location --max-time 60 https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/LICENSE.TXT -o "$lic/windbot/dotnet-LICENSE.txt"
-curl --fail --silent --show-error --location --max-time 60 https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/THIRD-PARTY-NOTICES.TXT -o "$lic/windbot/dotnet-THIRD-PARTY-NOTICES.txt"
-curl --fail --silent --show-error --location --max-time 60 https://raw.githubusercontent.com/dotnet/efcore/v10.0.16/LICENSE.txt -o "$lic/windbot/EFCore-LICENSE.txt"
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 60 https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/LICENSE.TXT -o "$lic/windbot/dotnet-LICENSE.txt"
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 60 https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/THIRD-PARTY-NOTICES.TXT -o "$lic/windbot/dotnet-THIRD-PARTY-NOTICES.txt"
+curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 90 --max-time 60 https://raw.githubusercontent.com/dotnet/efcore/v10.0.16/LICENSE.txt -o "$lic/windbot/EFCore-LICENSE.txt"
 # Preserve all new native bytes through Gradle.
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$upstream/local.properties"
 echo 'org.gradle.jvmargs=-Xmx4096M' >> "$upstream/gradle.properties"
