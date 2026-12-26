@@ -123,6 +123,18 @@ jobs:
           ref: 75ea9ccbea7c4886f30da147fb67b693b2624c26
           path: candidate-lua
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: freetype/freetype
+          ref: fbbcf50367403a6316a013b51690071198962920
+          path: deps-ft
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libevent/libevent
+          ref: 4c908dde58ef780eeefcc9df4db3063ca62ea862
+          path: deps-event
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.405'
@@ -146,6 +158,12 @@ jobs:
           bash qa/irr_android/build.sh deps-irr "$ANDROID_HOME" "$RUNNER_TEMP/irr-qa" 2>&1 | tee qa-evidence/irr-build.log
           bash qa/sqlite_android/build.sh "$ANDROID_HOME" "$RUNNER_TEMP/sqlite-qa" 2>&1 | tee qa-evidence/sqlite-build.log
           python3 tools/patch_source_dependency_wiring.py upstream "$RUNNER_TEMP/sfaudio-qa" "$RUNNER_TEMP/irr-qa" "$RUNNER_TEMP/sqlite-qa" | tee qa-evidence/wiring.log
+          python3 tests/test_ftevent_source_wiring.py
+          bash qa/ft_event_android/build.sh deps-ft deps-event "$ANDROID_HOME" "$RUNNER_TEMP/ftevent-qa" 2>&1 | tee qa-evidence/ftevent-build.log
+          python3 tools/patch_ftevent_source_wiring.py upstream deps-ft deps-event "$RUNNER_TEMP/ftevent-qa" | tee qa-evidence/ftevent-wiring.log
+          mkdir -p upstream/src/main/assets/licenses/source-built-ftevent
+          cp -a "$RUNNER_TEMP/ftevent-qa/assets/licenses/." upstream/src/main/assets/licenses/source-built-ftevent/
+
       - name: Integrate pinned original recovery fixes and OFL Thai-Latin font
         run: |
           set -euo pipefail
@@ -178,8 +196,8 @@ jobs:
           "$RUNNER_TEMP/fonttools-venv/bin/python" tools/patch_bundled_thai_font.py upstream "$RUNNER_TEMP/noto-deb" qa-evidence/font
           git -C upstream diff --check
           git -C upstream/deps/edopro diff --check
-          git -C upstream diff -- jni/Android.mk deps/sfAudio/Android.mk > qa-evidence/wiring.patch
-      - name: Compile complete original native ARM64 client and inspect new linkage
+          git -C upstream diff -- jni/Android.mk deps/sfAudio/Android.mk deps/freetype/Android.mk deps/libevent/Android.mk > qa-evidence/wiring.patch
+      - name: Compile original native ARM64 client with matching source-built font/event headers
         run: |
           set -euo pipefail
           ndk="$ANDROID_HOME/ndk/28.2.13676358"
