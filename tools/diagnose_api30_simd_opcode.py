@@ -19,9 +19,10 @@ for p in sorted(x.libs.glob("*.so")):
   start=off+((-vaddr)%4)
   matches += [vaddr+j-off for j in range(start,off+filesz-3,4) if b[j:j+4]==word]
  symbols=collections.Counter()
- for va in matches:
-  r=subprocess.run([x.addr2line,"-f","-C","-e",str(p),hex(va)],capture_output=True,text=True,timeout=5)
-  lines=r.stdout.splitlines();symbol=lines[0] if r.returncode==0 and lines else "unresolved"
-  symbols[symbol]+=1
+ if matches:
+  r=subprocess.run([x.addr2line,"-f","-C","-e",str(p)],input="".join(hex(va)+"\n" for va in matches),capture_output=True,text=True,timeout=30)
+  lines=r.stdout.splitlines()
+  if r.returncode!=0 or len(lines)!=2*len(matches):symbols["unresolved"]=len(matches)
+  else:symbols.update(lines[::2])
  print(p.name,"exact_instruction_count",len(matches),"function_counts",dict(symbols))
 print("Static inventory only; association with the crashing PC is not proven.")
