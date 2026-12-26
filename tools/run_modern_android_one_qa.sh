@@ -15,7 +15,7 @@ grep -q '^hw.lcd.height=1920$' "$out/avd-display.txt"
 test -f "$ANDROID_AVD_HOME/$avd.ini"
 "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none </dev/null > "$RUNNER_TEMP/emulator-$api.log" 2>&1 &
 emu_pid=$!
-trap 'grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/emulator-$api.log" | tail -40 > "$out/emulator-status.txt" || true; timeout 8 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true; sleep 2; kill -KILL "$emu_pid" 2>/dev/null || true; wait "$emu_pid" 2>/dev/null || true' EXIT
+trap 'if [ "${DMGX_QA_SOUND_NONE:-0}" = 1 ]; then timeout 8 adb -s emulator-5554 shell run-as io.github.ogc52hz.dmgxduel cat /storage/emulated/0/Android/data/io.github.ogc52hz.dmgxduel/files/EDOPro/config/system.conf 2>/dev/null | grep -Ei "^sound_backend[[:space:]]*=[[:space:]]*none[[:space:]]*$" > "$out/sound-backend-control.txt" || true; fi; grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/emulator-$api.log" | tail -40 > "$out/emulator-status.txt" || true; timeout 8 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true; sleep 2; kill -KILL "$emu_pid" 2>/dev/null || true; wait "$emu_pid" 2>/dev/null || true' EXIT
 sleep 5
 kill -0 "$emu_pid"
 timeout 240 adb -s emulator-5554 wait-for-device </dev/null
@@ -42,5 +42,11 @@ test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 4096
 abi="$(adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tr -d '\r')"
 grep -qw arm64-v8a <<< "${abi//,/ }"
 timeout 300 /usr/bin/python3 -u tools/android_windbot_modern_qa.py run --serial emulator-5554 --api "$api" --page 4096 --apk "$fixture" --out "$out" </dev/null 2>&1 | tee "$out/runtime.txt"
+if [ "${DMGX_QA_SOUND_NONE:-0}" = 1 ]; then
+  timeout 8 adb -s emulator-5554 shell run-as io.github.ogc52hz.dmgxduel cat /storage/emulated/0/Android/data/io.github.ogc52hz.dmgxduel/files/EDOPro/config/system.conf 2>/dev/null | grep -Ei '^sound_backend[[:space:]]*=[[:space:]]*none[[:space:]]*
+echo "Verified actual evidence for API$api"
+ > "$out/sound-backend-control.txt"
+  test -s "$out/sound-backend-control.txt"
+fi
 python3 tools/check_modern_android_matrix_evidence.py "$api" "$out"
 echo "Verified actual evidence for API$api"
