@@ -5,7 +5,7 @@ Require exact same-run native bytes, not the historical four-library snapshot.
 import argparse,hashlib,json,pathlib,zipfile
 from copy import copy
 import android_runtime_smoke as smoke
-from android_windbot_integrated_qa import card_db,deck,IDS,AOT,SQLITE
+from android_windbot_integrated_qa import card_db,deck,IDS,SQLITE
 from android_windbot_production_equiv_qa import run
 
 LIBS={"libEDOProClient.so","libocgcore.so","libassetcopier.so","libdmgx_ffa.so",
@@ -43,7 +43,9 @@ def prepare(base,out,native_dir):
             assert zi.getinfo(n).compress_type==zipfile.ZIP_DEFLATED
             assert zi.read(n)==(native_dir/lib).read_bytes(), ("Gradle changed freshly built native bytes",lib)
             print("Verified same-run native",lib,hashlib.sha256(zi.read(n)).hexdigest())
-        assert hashlib.sha256(zi.read(libs["libwindbotaot.so"])).hexdigest()==AOT
+        aot_hash=(pathlib.Path(__file__).resolve().parents[1]/"qa-evidence/aot-rebuild-sha256.txt").read_text().strip()
+        assert len(aot_hash)==64 and all(c in "0123456789abcdef" for c in aot_hash)
+        assert hashlib.sha256(zi.read(libs["libwindbotaot.so"])).hexdigest()==aot_hash, "Does not match independently rebuilt current AOT candidate"
         assert hashlib.sha256(zi.read(libs["libe_sqlite3.so"])).hexdigest()==SQLITE
         assert hashlib.sha256(zi.read(libs["libopenal.so"])).hexdigest()==OPENAL
         assert not any("ffa-private/" in n or n.endswith(".cdb") or n.lower().endswith((".wav",".mp3",".ogg",".flac")) for n in zi.namelist())
