@@ -3,6 +3,8 @@
 > **Update 2026-12-26:** the pinned Android repository contains the modified sfAudio source and fmt source. [83 pinned source/header/recipe blobs and host smoke](V27_AUDIO_SOURCE_HOST_SMOKE.md) are verified; 17 sfAudio and 1 fmt translation units compiled, four formats decoded, and null-backend playback control passed on Linux. This narrows the source discovery gap, but does not prove correspondence to the old ARM64 build, Android audio, or OpenAL static-link source/relink compliance. Release hold remains.
 
 
+> **Additional observed source candidates (2026-12-26):** [FreeType/libevent Android component QA](V27_FTEVENT_ANDROID_SOURCE_QA.md) passed on translated ARM64 API36 16KiB: exact pinned source archives and licensed glyph/local event tests. [Modern native integration](V27_MODERN_NATIVE_INTEGRATION.md) compiled the original full ARM64 client with other source-built dependencies, but current AOT candidate and actual integrated UI remain under test. The candidate font/event static archives are not yet wired into a verified full client. The historical network libraries, complete notices/license/relink, dependency review, and actual asset rights remain unresolved release gates.
+
 **Scope:** original Android source pin edo9300/edopro-android `36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5`, original client edo9300/edopro `a56b9bbb4b28ead5b69f2faf0040d35f9314982a`, current recovery branch only. This is technical provenance and notice inventory, not legal advice or a certification. Do **not** publish new code-only APK until exact applicable notice/source obligations and restricted icon are resolved. Private internal assembly from authorized inputs can remain separate.
 
 ## Concrete public distribution blocker — original icon
