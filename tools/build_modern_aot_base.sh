@@ -8,6 +8,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 ndk="$ANDROID_HOME/ndk/28.2.13676358";llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 libs="$upstream/libs/arm64-v8a"
 for lib in libEDOProClient.so libocgcore.so libassetcopier.so libopenal.so;do test -f "$libs/$lib";done
+# Preserve the original OCGCore v11 public C ABI. This is static evidence only.
+python3 "$root/tools/check_ocgcore_api_exports.py" "$upstream/deps/edopro/ocgcore/ocgapi.h" "$libs/libocgcore.so" --nm "$llvm/llvm-nm"
 echo "43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8  $libs/libopenal.so" | sha256sum -c -
 # Rebuild the optional isolated 3/4-player JNI, no private pack.
 ANDROID_BUILD=1 CXX="$llvm/aarch64-linux-android28-clang++" bash "$root/ffa/build-jni.sh" "$domain" "$core" "$lua" "$RUNNER_TEMP/ffa-modern"
