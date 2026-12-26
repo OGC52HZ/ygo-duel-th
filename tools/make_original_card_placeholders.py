@@ -9,6 +9,7 @@ glyphs={
 "D":["11110","10001","10001","10001","10001","10001","11110"],
 "M":["10001","11011","10101","10101","10001","10001","10001"],
 "G":["01110","10001","10000","10111","10001","10001","01110"],
+"T":["11111","00100","00100","00100","00100","00100","00100"],
 "X":["10001","10001","01010","00100","01010","10001","10001"],
 "N":["10001","11001","10101","10011","10001","10001","10001"],
 "O":["01110","10001","10001","10001","10001","10001","01110"],
@@ -34,6 +35,6 @@ for name,(bg,fg,subtle) in themes.items():
     for x,y in ((57,62),(88,62),(119,62),(57,93),(88,93),(119,93)):
         d.rounded_rectangle((x-8,y-8,x+8,y+8),4,outline=subtle,width=2)
     d.rounded_rectangle((80,85,96,101),4,fill=fg)
-    write(d,"DMGX",120,4,fg);write(d,"NO IMAGE",171,2,fg)
+    write(d,"GTO",120,5,fg);write(d,"NO IMAGE",171,2,fg)
     im.save(a.out/(name+"-unknown.jpg"),"JPEG",quality=95,subsampling=0,optimize=False)
 print("3 original neutral placeholder themes generated, 177x254; no protected assets used")
