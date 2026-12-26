@@ -39,6 +39,12 @@ Java_io_github_ogc52hz_audioqa_MainActivity_nativeRun(JNIEnv *env,jclass cls,jst
     int16_t *pcm=0;
     if(!expected) goto done;
     INFO("STAGE native entry backend=%s",choice);
+    // A translated Android guest may not inherit the host-side Java Os.setenv.
+    // Set and verify in the same guest C runtime before first OpenAL API call.
+    if(setenv("ALSOFT_DRIVERS",choice,1)!=0 || setenv("ALSOFT_LOGLEVEL","3",1)!=0) {code=13;goto done;}
+    const char *guest_driver=getenv("ALSOFT_DRIVERS");
+    if(!guest_driver || strcmp(guest_driver,choice)) {code=14;goto done;}
+    INFO("guest ALSOFT_DRIVERS=%s",guest_driver);
     device=alcOpenDevice(0);
     if(!device) {ERROR("alcOpenDevice failed for %s",choice);goto done;}
     const ALCchar *actual=alcGetString(device,ALC_ALL_DEVICES_SPECIFIER);
