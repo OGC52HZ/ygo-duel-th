@@ -280,7 +280,7 @@ jobs:
           yes | "$sdk/sdkmanager" --install "emulator" || test -x "$ANDROID_HOME/emulator/emulator"
           mkdir -p "$RUNNER_TEMP/v27-matrix-avds"
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/v27-matrix-avds" >> "$GITHUB_ENV"
-      - name: Sequential actual original UI and local AI duel, six supported translated 4KiB API configurations
+      - name: Sequential actual original UI and local AI duel with fail-closed evidence
         run: |
           set -uo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -293,45 +293,11 @@ jobs:
             mkdir -p "$out"
             image="system-images;android-$api;google_apis;x86_64"
             avd="DMGX_MATRIX_$api"
-            if bash -euo pipefail -s -- "$api" "$out" "$image" "$avd" "$sdk" "$fixture" <<'MATRIX_ONE'
-          api=$1; out=$2; image=$3; avd=$4; sdk=$5; fixture=$6
-              yes | "$sdk/sdkmanager" --install "$image" || test -f "$ANDROID_HOME/system-images/android-$api/google_apis/x86_64/system.img"
-              echo no | "$sdk/avdmanager" create avd --force --name "$avd" --package "$image" --path "$ANDROID_AVD_HOME/$avd.avd"
-              test -f "$ANDROID_AVD_HOME/$avd.ini"
-              "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/emulator-$api.log" 2>&1 &
-              emu_pid=$!
-              trap 'grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/emulator-$api.log" | tail -40 > "$out/emulator-status.txt" || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true; wait "$emu_pid" 2>/dev/null || true' EXIT
-              sleep 5
-              kill -0 "$emu_pid"
-              timeout 240 adb -s emulator-5554 wait-for-device
-              ready=0
-              for i in $(seq 1 120); do
-                if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
-                sleep 2
-              done
-              test "$ready" = 1
-              adb -s emulator-5554 shell input keyevent 82
-              adb -s emulator-5554 shell wm dismiss-keyguard || true
-              adb -s emulator-5554 shell wm size 1024x640
-              adb -s emulator-5554 shell wm density 160
-              {
-                adb -s emulator-5554 shell getprop ro.build.version.sdk
-                adb -s emulator-5554 shell getprop ro.product.cpu.abilist
-                adb -s emulator-5554 shell getconf PAGE_SIZE
-                adb -s emulator-5554 shell getprop ro.build.fingerprint
-                echo 'Translated ARM64, NOT physical phone'
-              } | tee "$out/boot.txt"
-              test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = "$api"
-              test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 4096
-              abi="$(adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tr -d '\r')"
-              grep -qw arm64-v8a <<< "${abi//,/ }"
-              /usr/bin/python3 -u tools/android_windbot_modern_qa.py run --serial emulator-5554 --api "$api" --page 4096 --apk "$fixture" --out "$out" 2>&1 | tee "$out/runtime.txt"
-              grep -F 'PASS PRODUCTION-EQUIVALENT original native UI local bot duel' "$out/runtime.txt"
-          MATRIX_ONE
-            then
-              echo "PASS API$api 4096 translated ARM64 original UI local AI" | tee -a qa-evidence/matrix-status.txt
+            # Independently require evidence even if a child exits zero prematurely.
+            if bash tools/run_modern_android_one_qa.sh "$api" "$out" "$image" "$avd" "$sdk" "$fixture" </dev/null && python3 tools/check_modern_android_matrix_evidence.py "$api" "$out"; then
+              echo "PASS API$api 4096 observed translated ARM64 original UI local AI evidence" | tee -a qa-evidence/matrix-status.txt
             else
-              echo "FAIL API$api 4096; observed run failed or unavailable" | tee -a qa-evidence/matrix-status.txt
+              echo "FAIL API$api 4096; observed run failed, unavailable, or incomplete evidence" | tee -a qa-evidence/matrix-status.txt
               all_pass=0
             fi
             adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
@@ -340,7 +306,11 @@ jobs:
             "$sdk/sdkmanager" --uninstall "$image" || true
           done
           cat qa-evidence/matrix-status.txt
-          test "$all_pass" = 1
+          test "$all_pass" = 1 || exit 1
+          for api in 30 31 32 34 35 36; do
+            python3 tools/check_modern_android_matrix_evidence.py "$api" "$PWD/qa-evidence/api-$api-4k" || exit 1
+          done
+          test "$(grep -c '^PASS API' qa-evidence/matrix-status.txt)" = 6
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
         uses: actions/upload-artifact@v4
