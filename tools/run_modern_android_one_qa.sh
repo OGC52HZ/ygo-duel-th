@@ -43,9 +43,7 @@ abi="$(adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tr -d '\r')"
 grep -qw arm64-v8a <<< "${abi//,/ }"
 timeout 300 /usr/bin/python3 -u tools/android_windbot_modern_qa.py run --serial emulator-5554 --api "$api" --page 4096 --apk "$fixture" --out "$out" </dev/null 2>&1 | tee "$out/runtime.txt"
 if [ "${DMGX_QA_SOUND_NONE:-0}" = 1 ]; then
-  timeout 8 adb -s emulator-5554 shell run-as io.github.ogc52hz.dmgxduel cat /storage/emulated/0/Android/data/io.github.ogc52hz.dmgxduel/files/EDOPro/config/system.conf 2>/dev/null | grep -Ei '^sound_backend[[:space:]]*=[[:space:]]*none[[:space:]]*
-echo "Verified actual evidence for API$api"
- > "$out/sound-backend-control.txt"
+  timeout 8 adb -s emulator-5554 shell run-as io.github.ogc52hz.dmgxduel cat /storage/emulated/0/Android/data/io.github.ogc52hz.dmgxduel/files/EDOPro/config/system.conf 2>/dev/null | grep -Ei '^sound_backend[[:space:]]*=[[:space:]]*none[[:space:]]*$' > "$out/sound-backend-control.txt"
   test -s "$out/sound-backend-control.txt"
 fi
 python3 tools/check_modern_android_matrix_evidence.py "$api" "$out"
