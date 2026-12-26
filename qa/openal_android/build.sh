@@ -71,7 +71,7 @@ for p in sorted(pathlib.Path(sys.argv[1]).glob('*.so')):
     print('PASS ARM64 16KiB alignment + RELRO', p.name, hashlib.sha256(b).hexdigest())
 PY
 javac -source 8 -target 8 -bootclasspath "$jar" -d "$out/classes" "$here/MainActivity.java"
-"$bt/d8" --lib "$jar" --min-api 28 --output "$out/pkg/dex" "$out/classes/io/github/ogc52hz/audioqa/MainActivity.class"
+"$bt/d8" --lib "$jar" --min-api 28 --output "$out/pkg/dex" "$out/classes/io/github/ogc52hz/audioqa/"*.class
 mv "$out/pkg/dex/classes.dex" "$out/pkg/classes.dex"
 cp "$source/COPYING" "$out/licenses/OpenAL-COPYING.txt"
 printf 'OpenAL Soft version 1.20.1 source %s\nhttps://github.com/kcat/openal-soft/tree/%s\nLocal Android packaging-only change: android-soname.patch\n' "$pin" "$pin" > "$out/licenses/OpenAL-source.txt"
