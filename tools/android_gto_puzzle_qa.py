@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Original native Single Mode only, one authored synthetic puzzle. No external input or network."""
 import argparse, hashlib, pathlib, tempfile, time, zipfile
+from copy import copy
 from PIL import Image, ImageChops
 import android_runtime_smoke as smoke
 import android_windbot_modern_qa as modern
@@ -23,7 +24,7 @@ def prepare(base,out,native):
                  "assets/filelist.txt":"".join(x+"\n" for x in sorted(dirs)+sorted(files)).encode()}
             with zipfile.ZipFile(out,"w") as zo:
                 for member in zi.infolist():
-                    zo.writestr(member,new.get(member.filename,zi.read(member)))
+                    zo.writestr(copy(member),new.get(member.filename,zi.read(member)))
                 zo.writestr("assets/defaults/"+pp,PUZZLE.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
             with zipfile.ZipFile(out) as zo:
                 assert zo.testzip() is None
