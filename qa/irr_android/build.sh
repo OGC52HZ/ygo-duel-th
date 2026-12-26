@@ -24,7 +24,7 @@ git -C "$source" diff --check
 git -C "$source" diff -- source/Irrlicht/Android/jni/Android.mk > "$out/include-path.patch"
 ndk="$sdk/ndk/28.2.13676358";llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 cd "$source/source/Irrlicht/Android"
-"$ndk/ndk-build" -j2 APP_ABI=arm64-v8a APP_PLATFORM=android-28 APP_STL=c++_static APP_CPPFLAGS=-std=c++14 APP_OPTIM=release NDEBUG=1 NDK_OUT="$out/obj" NDK_LIBS_OUT="$out/libs"
+"$ndk/ndk-build" -j2 APP_ABI=arm64-v8a APP_PLATFORM=android-28 APP_STL=c++_static APP_CPPFLAGS=-std=gnu++14 APP_OPTIM=release NDEBUG=1 NDK_OUT="$out/obj" NDK_LIBS_OUT="$out/libs"
 lib="$out/obj/local/arm64-v8a/libIrrlicht.a"
 test -f "$lib"
 "$llvm/llvm-ar" t "$lib" > "$out/archive-members.txt"
@@ -48,7 +48,7 @@ mkdir -p "$out/pkg/lib/arm64-v8a" "$out/assets/licenses" "$out/classes" "$out/de
 extras=()
 glue="$out/obj/local/arm64-v8a/libandroid_native_app_glue.a"
 if [[ -f "$glue" ]];then extras+=("$glue");fi
-"$llvm/aarch64-linux-android28-clang++" -std=c++14 -shared -O2 -fPIC -static-libstdc++ \
+"$llvm/aarch64-linux-android28-clang++" -std=gnu++14 -shared -O2 -fPIC -static-libstdc++ \
  -I "$source/include" "$here/smoke.cpp" -Wl,--start-group "$lib" "${extras[@]}" -Wl,--end-group \
  -landroid -llog -lEGL -lGLESv1_CM -lGLESv2 -ldl -lm \
  -Wl,--no-undefined,--exclude-libs,ALL,-z,max-page-size=16384,-z,common-page-size=16384 \
