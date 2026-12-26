@@ -26,7 +26,7 @@ def deck(ids):
     return ("#generated synthetic QA\n#main\n"+"\n".join(map(str,ids[:40]))+"\n#extra\n!side\n"+"\n".join(map(str,ids[40:45]))+"\n").encode()
 def prepare(base,out,prior):
     assets=smoke.native_menu_assets()
-    labels={2042:"QA ONLINE (do not open)",1200:"QA LAN",1201:"QA SINGLE",1202:"QA REPLAY",1204:"QA DECK",1210:"QA EXIT",1224:"QA CREATE",1211:"QA OK",1212:"QA CANCEL",1218:"QA READY",1215:"QA START",2050:"QA AI",2051:"QA AI SETUP",2052:"QA BOT ROCK",2053:"QA MUTE",2054:"QA ADD BOT",1250:"QA HOST",100:"QA FIRST",101:"QA SECOND"}
+    labels={2042:"QA ONLINE (do not open)",1200:"QA LAN",1201:"QA SINGLE",1202:"QA REPLAY",1204:"QA DECK",1210:"QA EXIT",1224:"QA CREATE",1211:"QA OK",1212:"QA CANCEL",1213:"YES",1214:"NO",1451:"QA SHOW CHANGELOG?",560:"QA QUERY",1218:"QA READY",1215:"QA START",2050:"QA AI",2051:"QA AI SETUP",2052:"QA BOT ROCK",2053:"QA MUTE",2054:"QA ADD BOT",1250:"QA HOST",100:"QA FIRST",101:"QA SECOND"}
     assets["config/strings.conf"]="".join(f"!system {i} {labels.get(i,'QA STRING '+str(i))}\n" for i in range(1,4001)).encode()
     assets["config/system.conf"]+=b'\ndpi_scale = 1\nlastdeck = QA40\nnickname = QAPlayer\nlastallowedcards = 3\nbotThrowRock = 1\nbotMute = 1\nnoClientUpdates = 1\nnoShuffleDeck = 1\nstartLP = 8000\nstartHand = 5\ndrawCount = 1\n'
     assets["cards.cdb"]=card_db()
@@ -109,6 +109,15 @@ def run(serial,page,apk,out):
         assert a.text("pidof",smoke.PKG)
         assert len(menu.getcolors(1024*640) or [])>20,"Native rendering absent"
         print("PASS actual integrated original MainActivity AssetCopy, AOT init+DB180, native Activity and rendered 1024x640 menu")
+        # First-run native changelog query was visually observed in exact prior
+        # synthetic screenshot: source string1451, title560, centered 350x140,
+        # option No centered at (562,367). Only dismiss when the measured
+        # blue title-bar signature is present, then assert changed rendering.
+        r,g,b=menu.getpixel((350,258))
+        if b>r+40 and b>g+40:
+            menu=tap(562,367,"01b-changelog-dismissed",menu)
+            r,g,b=menu.getpixel((350,258))
+            assert not (b>r+40 and b>g+40),"Observed changelog did not dismiss"
         # Pinned native main-menu labels, coordinates relative to canonical layout.
         lan=tap(510,280,"02-lan",menu)
         host=tap(735,137,"03-create",lan)
