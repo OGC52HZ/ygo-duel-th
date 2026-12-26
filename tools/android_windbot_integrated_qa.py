@@ -173,7 +173,7 @@ def run(serial,page,apk,out):
         tap(825,320,"12-host-end-turn",board,wait=2,minimum=100)
         l=wait_log("direct attack!!",45)
         l=wait_log("1 got damage , LifePoint left = ",45)
-        vals=[int(x) for x in re.findall(r"1 got damage , LifePoint left = (\\d+)",l)]
+        vals=[int(x) for x in re.findall(r"1 got damage , LifePoint left = ([0-9]+)",l)]
         assert vals and min(vals)<8000,"Actual bot LP damage not verified"
         wait_log("(Go to Main1)",45,count=4)
         after=snap("13-bot-damage-and-next-turn")
