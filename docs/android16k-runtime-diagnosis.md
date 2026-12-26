@@ -33,3 +33,18 @@ Public source pinned to ProjectIgnis/windbot `bffe6b62679c8b2fafea8f59740e03a132
 - Evidence-only ZIP artifact 17899677647 (5,733 bytes), SHA256 `cfafc44a2d3b57061c0926495b27e121aab0d03659f6babae003264c6be55dec`, temporary one-day retention. No application/APK or private inputs were uploaded.
 
 This does **not** replace existing WindBot, establish that SQLite dependencies, managed initialization or actual AI run on Android, resolve 16KiB production startup, or establish Android API28–36 compatibility. A separate Android runtime bridge test, real bot game integration and regression/device matrix would be required before any release change. Microsoft's Bionic NativeAOT support remains experimental.
+
+## Actual Android synthetic NativeAOT initialization and SQLite (4/16 KiB)
+
+Source-only harness `tools/android_windbot_aot_runtime.sh` at `4f202dc4c8c53d5c0889a2d6551cabc93c34d315`; workflow first run `51916534726` (commit `04e25264b582717d77d4bb376a607ee4248e720e`) failed closed: API36 16 KiB job produced managed DLLs rather than native output, while API36 4 KiB job rebuilt the byte-identical prior AOT library (f006137b...) and actually installed/ran Java+ARM64 native JNI on page=4096, but its libe_sqlite3.so was glibc. Android loader explicitly rejected libc.so.6 (rc10). No AOT init attempted then. 4KiB failure evidence artifact 17899966164 SHA256 654b86c4e65ee8d553415aa6c725b6475c826ee7ee6a93fc047a93a8b409f3d4.
+
+Targeted correction `c1b34771ca9c296d17f4824d71c8b4050ce80191` isolates the two SDK sibling project output/restore directories and uses matching official SQLitePCLRaw.lib.e_sqlite3.android 2.1.14 (the version pinned by Microsoft.Data.Sqlite 10.0.16). NuGet package SHA256 ca0abf7f28d6559c8cf7b767a70ef6ec2109cb9bdd93dfe6266c65d893788fdf; ARM64 AAR member libe_sqlite3.so SHA256 a578840c80adc0f319f05bef43f798ebe0b38bcb3e9526f925f700e16f5b1d9b (1,783,912 B), 3 LOAD at 0x4000 and RELRO end 0x1b4000; no glibc dependency. Official Android native binary unmodified.
+
+Actual corrected [run 51917061126](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51917061126) both jobs passed, same fresh AOT SHA256 fb4e67c8ff22210e1451722820b8e55454cdf8df5593a988347727befecb8a6a. This is the isolated project restore build, not the original production Mono. On API36 4 KiB job 160515319185 and 16 KiB job 160515319380:
+
+- Genuine disposable Android installation, package primaryCpuAbi=arm64-v8a on translated x86_64 AVD, native getpagesize matched 4096 or 16384 respectively.
+- SQLite and AOT actual dlopen success; all four exports resolved.
+- Actual WindBot.InitAndroid returned 0. NamedCardsManager count was 0, two locally authored SQLite fixture databases loaded sequentially and count was 1 then 2. Null input returned -1 and preserved count 2. Process alive after completion. No Internet permission/network, no private data, no real card text.
+- 4 KiB logs artifact 17900485557, SHA256 0c348c34e859a50f7cc618fbf73c083f80bc9870f2bad1d13486c4cf05de0630; 16 KiB logs artifact 17899579367, SHA256 49e2af036417d3ede1051060c7b70b90870c067bec07179fc2b8173035640207 (7,159 B each, temporary).
+
+This verifies isolated experimental runtime+database initialization for 4/16 KiB API36 translated Android. It does **not** verify existing production APK startup at 16 KiB, actual bot connect/deck selection/duel behavior (reflection/trim warnings remain), original EDOPro Java/JNI integration, physical ARM64 or API28–35. Do not replace production WindBot until separate gates pass.
