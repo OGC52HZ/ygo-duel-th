@@ -1,0 +1,8 @@
+# Private native initial-effect registration batch ledger
+This ledger is aggregate evidence only. The local authorized mechanical input was restored from exact R9 base and R5 delta source archives. Numeric card TSV SHA 77d89675aa1cdda1503ebb9ff2382e93ff6fc7e9d0e737ca7fc33e52d46a1dfb; pinned Core/Lua 9a0c558c2d686542f7914a6d529fd7aa57746aed / 6e22fedb74cf0c9b6656e9fce8b7331db847c605. Rebuilt Linux library SHA 12c63862c45e2c847af0f41996b694e23fdc370f08919797502e2844f670d063; batch ELF SHA 8565184b25eae503c1c1977ae4c007bc3c900452317d7192e1208626de4d5794. Bounded generic source standard_qa/private_card_registration_batch.cpp. Fresh Core context, safe Lua only, legal Main/Extra insertion, original alias script resolution; no gameplay, no private input or card IDs published. Selected active categories: Effect Monster 13,295, Spell 5,568, Trap 3,891 (22,754 total). Earlier 600 sampled results and first 500 from prior cloud are not added again.
+
+| UTC check | category | offsets inclusive | count | passed | failed | aggregate summary SHA-256 |
+|---|---|---|---:|---:|---:|---|
+| 2026-12-26 15:43 | effect | 0–2999 | 3000 | 3000 | 0 | d6e8771c2665ef08f8aef1ce832a7261fdb5266e592eabeaae5e8bcc34c2f825 |
+
+Six completed 500-card processes, all exit 0, private error files empty. Next untested offset effect 3000. This is not every-effect gameplay validation or physical APK testing.
