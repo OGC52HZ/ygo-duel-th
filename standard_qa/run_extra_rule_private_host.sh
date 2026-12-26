@@ -34,4 +34,23 @@ for id in 0 511005092 511005093 511004322 95000000 511004014 511002621 511600002
 done
 test "$(grep -c '^case .*status PASS$' "$out/summary.txt")" = 14
 test "$all" = 1
-echo 'PASS 13 actual rule initializations plus Normal control, first-prompt gate only, local safe Lua libraries. Full gameplay and Android still untested.'
+echo 'PASS 13 actual rule initializations plus Normal control (first-prompt gate)'
+# Separate bounded valid response and Main Phase checks. No invalid inputs,
+# no external server, no unsafe libraries. These do not complete a duel.
+for mode in --advance-one --advance-main; do
+  case "$mode" in --advance-one) prefix=ADVANCE_PASS;; --advance-main) prefix=MAIN_GATE_PASS;; esac
+  dir="$out/${mode#--}";mkdir -p "$dir"
+  : > "$dir/summary.txt";all=1
+  for id in 511005092 511005093 511004322 95000000 511004014 511002621 511600002 110000000 777777777 95200000 153999999 511004000 151999999; do
+    if timeout 45 "$out/extra_rule_init" "$fixture" "$id" "$mode" > "$dir/rule-$id.log" 2>&1 && grep -q "^$prefix " "$dir/rule-$id.log"; then
+      echo "case $id $mode PASS" | tee -a "$dir/summary.txt"
+    else
+      echo "case $id $mode UNVERIFIED" | tee -a "$dir/summary.txt";all=0
+    fi
+    grep -E '^(ADVANCE_|MAIN_GATE_)' "$dir/rule-$id.log" | tee -a "$dir/summary.txt" || true
+  done
+  test "$all" = 1
+  test "$(grep -c '^case .* PASS
+ "$dir/summary.txt")" = 13
+done
+echo 'PASS 13 original rule initialization, legal first response, and first Main Phase gates, local safe Lua libraries. Full gameplay and Android still untested.'
