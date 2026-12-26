@@ -1,5 +1,5 @@
 name: GTO DUEL V27 actual original Single Mode one-turn puzzle victory (NOT release)
-# QA follow-up: authored one-turn Single Mode puzzle victory, ZIP overlay and notices.
+# QA follow-up: repeat actual victory with corrected isolated LP glyph OCR and zero-bar control.
 on:
   push:
     branches: [v27-thai-recovery]
