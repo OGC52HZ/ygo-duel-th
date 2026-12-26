@@ -43,6 +43,17 @@ jobs:
           mkdir -p qa-evidence
           test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
           python3 tools/patch_windbot_aot_poc.py windbot | tee qa-evidence/prepare-source.txt
+          # Sibling SDK projects share net8/; prevent nondeterministic NuGet assets overwrite.
+          cat > windbot/net8/Directory.Build.props <<'XML'
+          <Project>
+            <PropertyGroup>
+              <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+              <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+              <BaseOutputPath>bin/$(MSBuildProjectName)/</BaseOutputPath>
+            </PropertyGroup>
+          </Project>
+          XML
+          dotnet --info | tee qa-evidence/sdk.txt
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdk" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" || test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           export PATH="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
@@ -50,6 +61,28 @@ jobs:
           # Prior compile evidence did not contain the binary; compare and record a fresh same-source build digest.
           actual="$(sha256sum "$RUNNER_TEMP/windbot-bionic-poc/Windbot.so" | cut -d' ' -f1)"
           echo "Prior compile sha256=f006137bbba24a16ed6c1cff5f680d7386d8fff83c03d74dcf0452c83f9e4039 fresh=$actual" | tee qa-evidence/rebuilt-sha.txt
+          # Microsoft.Data.Sqlite 10.0.16 pins SQLitePCLRaw.bundle_e_sqlite3 2.1.14.
+          # linux-bionic RID wrongly resolves the glibc native .so. Select the matching
+          # OFFICIAL Android AAR from the same dependency author/version, fail on digest.
+          curl --fail --silent --show-error --location --max-time 90 'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' -o "$RUNNER_TEMP/sqlite-android.nupkg"
+          python3 - "$RUNNER_TEMP/sqlite-android.nupkg" "$RUNNER_TEMP/windbot-bionic-poc/libe_sqlite3.so" <<'PY' | tee qa-evidence/sqlite-android-source.txt
+          import sys,zipfile,hashlib,io,pathlib,struct
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          assert hashlib.sha256(data).hexdigest()=="ca0abf7f28d6559c8cf7b767a70ef6ec2109cb9bdd93dfe6266c65d893788fdf"
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              aar=z.read("lib/net6.0-android31.0/SQLitePCLRaw.lib.e_sqlite3.android.aar")
+          with zipfile.ZipFile(io.BytesIO(aar)) as z:
+              b=z.read("jni/arm64-v8a/libe_sqlite3.so")
+          assert hashlib.sha256(b).hexdigest()=="a578840c80adc0f319f05bef43f798ebe0b38bcb3e9526f925f700e16f5b1d9b"
+          assert struct.unpack_from("<H",b,18)[0]==183
+          off=struct.unpack_from("<Q",b,32)[0]; size,num=struct.unpack_from("<HH",b,54)
+          ph=[struct.unpack_from("<IIQQQQQQ",b,off+i*size) for i in range(num)]
+          assert all(x[-1]>=16384 for x in ph if x[0]==1)
+          assert all((x[3]+x[6])%16384==0 for x in ph if x[0]==0x6474e552)
+          assert b"libc.so.6"+bytes([0]) not in b
+          pathlib.Path(sys.argv[2]).write_bytes(b)
+          print("PASS official Android SQLitePCLRaw 2.1.14 AArch64 library, 16 KiB alignment and RELRO")
+          PY
           bash tools/android_windbot_aot_runtime.sh prepare "$RUNNER_TEMP/wbqa" "$RUNNER_TEMP/windbot-bionic-poc" 2>&1 | tee qa-evidence/harness.txt
       - name: Prepare standard free runner KVM and exact Google APIs page-size image
         run: |
