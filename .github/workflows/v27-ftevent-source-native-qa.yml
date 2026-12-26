@@ -32,7 +32,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build pinned FreeType and libevent sources and synthetic JNI test
+      - name: Build pinned FreeType and libevent sources with verified Bionic thread linkage
         run: |
           set -euo pipefail
           mkdir -p qa-evidence
