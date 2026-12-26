@@ -19,4 +19,6 @@ This ledger is aggregate evidence only. The local authorized mechanical input wa
 | 2026-12-26 15:51 | spell | 4500–5567 | 1068 | 1068 | 0 | 08068cce5baf9f95b33a6e37110318ead74c537a193c0eaba961e807aa152a3a |
 | 2026-12-26 15:51 | trap | 0–1499 | 1500 | 1500 | 0 | b8531a75e2e236c421ea1685a264abd4ec6e78f7054eb76c388b5c84a08e1754 |
 
-Forty-two completed bounded processes, all exit 0, private error files empty. Effect 13295/13295, Spell 5568/5568 complete. Next untested offset trap 1500. This is not every-effect gameplay validation or physical APK testing.
+| 2026-12-26 15:52 | trap | 1500–3890 | 2391 | 2391 | 0 | d8b82c0aca94701545d1fa29de5cedebefb12b6c1e5357f95dea9b487ff69568 |
+
+**Completed exhaustive selected-card initial registration:** Effect 13,295/13,295 (27 batches), Spell 5,568/5,568 (12 batches), Trap 3,891/3,891 (8 batches). Total 22,754/22,754, zero failures. Independently re-parsed all 47 per-batch summaries; coverage contiguous by category with no overlaps or gaps, matching denominator and start/count, all exit 0, all private error files empty. Combined aggregate summary SHA-256 dafb746a78b6ba967d45277a1079412998e9632c992910f9d00a09d4c2dd4743. No initial-registration omissions for this defined set. Normal cards, hidden/token data, auxiliary creation, game effects, combinations, Android and private APK runtime are outside this gate. This is not every-effect gameplay validation or physical APK testing.
