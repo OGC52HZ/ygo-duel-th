@@ -14,4 +14,6 @@ This ledger is aggregate evidence only. The local authorized mechanical input wa
 | 2026-12-26 15:49 | effect | 12000–13294 | 1295 | 1295 | 0 | 0b641e21c9d278ef1103b82e2a17f55f13a50316d50b461e34656e27a4469d0b |
 | 2026-12-26 15:49 | spell | 0–1499 | 1500 | 1500 | 0 | 59a23aef41cb6d474d29ce34a88e906e8efd2e603ecd8fdda38069255f592d0e |
 
-Thirty completed bounded processes, all exit 0, private error files empty. Effect category 13295/13295 complete. Next untested offset spell 1500. This is not every-effect gameplay validation or physical APK testing.
+| 2026-12-26 15:50 | spell | 1500–4499 | 3000 | 3000 | 0 | f0345f843d5eae0f6d82725fd17c4c2fb2d33931a9fae39a698ec338f3f533ca |
+
+Thirty-six completed bounded processes, all exit 0, private error files empty. Effect category 13295/13295 complete. Next untested offset spell 4500. This is not every-effect gameplay validation or physical APK testing.
