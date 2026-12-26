@@ -9,7 +9,7 @@ permissions:
 jobs:
   compile-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 40 # bounded official dependency retry and original Core ABI guard
     env:
       OS_NAME: linux
       USE_BUNDLED_FONT: 1
