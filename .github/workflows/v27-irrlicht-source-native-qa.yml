@@ -9,6 +9,7 @@ permissions:
 jobs:
   irr-android:
     # Pinned CFileSystem requires GNU C++ mode, not strict ISO C++.
+    # Modern NDK uses pollOnce; the source patch preserves state checks.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
