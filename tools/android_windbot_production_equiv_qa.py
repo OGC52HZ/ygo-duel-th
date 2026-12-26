@@ -117,11 +117,22 @@ def run(serial,api,page,apk,out):
             return sum(max(c)-min(c)<10 and 40<sum(c)/3<240 for c in img.crop((803,313,847,327)).getdata())
         def wait_visual(label,expectedlp,expectedturn,two=False,seconds=60):
             end=time.monotonic()+seconds
+            stable=0
             while time.monotonic()<end:
                 img=snap(label)
                 f1=field(img,(620,220,715,295));f2=field(img,(706,220,775,295));hand=hosthand(img);ep=ep_pixels(img)
-                if lp(img)==expectedlp and turn(img)==expectedturn and f1>300 and (f2>300 if two else f2<100) and hand>10000 and ep>=550:
-                    print("PASS exact visual masks",label,"LP",lp(img),"turn",turn(img),"opponent field pixels",f1,f2,"host hand",hand,"EP",ep)
+                # Actual 4K production-equivalent failed early host End Phase tap
+                # at only five hand cards (32064 px). Both prior visually
+                # verified turn2 references have six (38496); turn4 seven
+                # (43008). Require complete draw and two stable frames.
+                ep_hash=hashlib.sha256(img.crop((803,313,847,327)).tobytes()).hexdigest()
+                ready=(lp(img)==expectedlp and turn(img)==expectedturn
+                       and f1>300 and (f2>300 if two else f2<100)
+                       and hand>=(42000 if two else 38000) and ep>=550
+                       and ep_hash=="597e707e344065244aa3afd32d1a1354558baaf5d38ac7dc58f79d425a0a1353")
+                stable=stable+1 if ready else 0
+                if stable>=2:
+                    print("PASS exact visual masks",label,"LP",lp(img),"turn",turn(img),"opponent field pixels",f1,f2,"host hand",hand,"EP",ep,"stable frames",stable)
                     return img
                 time.sleep(1)
             print("Observed last visual masks",label,lp(img),turn(img),f1,f2,hand,ep)
