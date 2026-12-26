@@ -1,5 +1,5 @@
 name: GTO DUEL V27 actual original Single Mode synthetic puzzle (NOT release)
-# QA follow-up: compare native empty/new replay list and actual playback; respect scoped storage.
+# QA follow-up: authored Single Mode puzzle, ZIP overlay regression and notice identity.
 on:
   push:
     branches: [v27-thai-recovery]
@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Regress authored ZIP overlay with synthetic bytes before expensive build
+        run: python3 tools/test_puzzle_zip_overlay.py
       - uses: actions/checkout@v4
         with:
           repository: edo9300/edopro-android
@@ -237,6 +239,14 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/build_modern_aot_base.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
+      - name: Verify three independently audited tagged official notice inputs
+        run: |
+          set -euo pipefail
+          cd upstream/src/main/assets/licenses/windbot
+          printf '%s\n' \
+            'cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310  dotnet-LICENSE.txt' \
+            '3f444ebe8821cd7f1ed6c574ac29fff8c5b13424da97f9b72894812b5c390d46  dotnet-THIRD-PARTY-NOTICES.txt' \
+            'ae48df11a335dc1a615f4f938b69cba73bcf4485c4f97af49b38efb0f216353b  EFCore-LICENSE.txt' | sha256sum -c -
       - name: Verify brand candidate native identities before synthetic fixture
         run: |
           set -euo pipefail
