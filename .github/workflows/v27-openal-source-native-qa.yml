@@ -9,6 +9,7 @@ permissions:
 jobs:
   openal-arm64-api36-16k:
     # Standard free hosted runner on public source repository only.
+    # Android jar excludes LambdaMetafactory: the test uses an explicit Runnable.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
