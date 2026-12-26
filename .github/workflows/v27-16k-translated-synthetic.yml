@@ -90,7 +90,87 @@ jobs:
           emu="$ANDROID_HOME/emulator/emulator"
           "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
           emu_pid=$!
-          trap 'grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          finish_avd() {
+            rc=$?
+            trap - EXIT
+            set +e
+            # Fail closed: capture bounded state BEFORE destroying the disposable AVD.
+            # Only this public synthetic app/no user device or private data.
+            if [ "$rc" -ne 0 ] && [ "$(timeout 10 adb -s emulator-5554 get-state 2>/dev/null)" = device ]; then
+              pkg=io.github.ogc52hz.dmgxduel
+              {
+                echo "Original runtime exit=$rc; diagnostic commands do not change verdict"
+                printf 'pidof='; timeout 10 adb -s emulator-5554 shell pidof "$pkg" || true
+                timeout 15 adb -s emulator-5554 shell dumpsys activity activities | grep -E "$pkg|topResumedActivity|mResumedActivity" | tail -30 || true
+                timeout 15 adb -s emulator-5554 shell dumpsys activity processes | grep -F "$pkg" | tail -30 || true
+                timeout 15 adb -s emulator-5554 shell dumpsys activity exit-info "$pkg" | tail -80 || true
+                timeout 15 adb -s emulator-5554 shell dumpsys package "$pkg" | grep -E 'primaryCpuAbi=|secondaryCpuAbi=|nativeLibraryDir=|versionCode=|versionName=' | tail -12 || true
+                printf 'checkpoint='
+                marker="$(timeout 10 adb -s emulator-5554 shell run-as "$pkg" cat files/assets_copied 2>/dev/null | tr -d '\r\n')"
+                case "$marker" in 27|pending) echo "$marker";; "") echo unavailable_or_missing;; *) echo invalid;; esac
+                printf 'working_dir_readable='
+                if timeout 10 adb -s emulator-5554 shell run-as "$pkg" test -f files/working_dir 2>/dev/null; then echo yes; else echo no; fi
+              } > qa-evidence/failure-app-state.txt 2>&1
+              timeout 20 adb -s emulator-5554 logcat -b crash -d -t 180 > qa-evidence/failure-crash-log.txt 2>&1 || true
+              timeout 20 adb -s emulator-5554 logcat -b main -b system -d -t 3500 | grep -Ei "$pkg|nativeloader|linker|monodroid|monosgen|mono:|mono-embeddinator|assetcopy|EDOPro|NativeBridge|tombstone|Fatal signal|AndroidRuntime|zygote.*(fork|failed)|16 ?KiB|page.?size" | tail -350 > qa-evidence/failure-loader-log.txt || true
+              for pid in $(timeout 10 adb -s emulator-5554 shell pidof "$pkg" 2>/dev/null | tr -d '\r' | tr ' ' '\n' | grep -E '^[0-9]+
+          sleep 5
+          kill -0 "$emu_pid"
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size 1280x720
+          adb -s emulator-5554 shell wm density 160
+          adb -s emulator-5554 shell wm size
+          adb -s emulator-5554 shell wm density
+          {
+            printf 'API='; adb -s emulator-5554 shell getprop ro.build.version.sdk
+            printf 'ABI='; adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+            printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE || adb -s emulator-5554 shell getconf PAGE_SIZE || echo unknown
+            printf 'FINGERPRINT='; adb -s emulator-5554 shell getprop ro.build.fingerprint
+            echo 'Emulator booted; translated x86_64; NOT physical ARM64'
+          } | tee qa-evidence/boot.txt
+          pages="$(adb -s emulator-5554 shell getconf PAGE_SIZE 2>/dev/null | tr -d '\r')"
+          if [ "$pages" != 16384 ]; then
+            echo "Expected 16384-byte pages; actual=$pages; no 16 KiB certification" | tee qa-evidence/page-unverified.txt
+            exit 1
+          fi
+          abi="$(adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tr -d '\r')"
+          if ! grep -qw arm64-v8a <<<"${abi//,/ }"; then
+            echo "ARM64 translation not advertised; no ARM64 install attempted" | tee qa-evidence/abi-unverified.txt
+            exit 1
+          fi
+          /usr/bin/python3 -u tools/android_thai_theme_qa.py run --serial emulator-5554 --api '${{ matrix.api }}' --apk runtime-input/fixture.apk --instrument runtime-input/instrument/instrument.apk --out qa-evidence 2>&1 | tee qa-evidence/thai-theme-runtime.txt
+      - name: Preserve only synthetic test logs (no APKs, no user data)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: V27-16k-synthetic-native-Thai-theme-Android-API${{ matrix.api }}-NOT-FULL-APK
+          path: qa-evidence/
+          retention-days: 1
+          if-no-files-found: warn
+ | head -4); do
+                timeout 20 adb -s emulator-5554 logcat -d --pid="$pid" -t 400 | tail -400 >> qa-evidence/failure-app-pid-log.txt || true
+              done
+              timeout 15 adb -s emulator-5554 exec-out screencap -p > qa-evidence/failure-screen.png || true
+              echo "::group::16 KiB failure evidence"
+              cat qa-evidence/failure-app-state.txt
+              tail -80 qa-evidence/failure-crash-log.txt || true
+              tail -100 qa-evidence/failure-loader-log.txt || true
+              echo "::endgroup::"
+            fi
+            grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true
+            timeout 15 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+            kill "$emu_pid" 2>/dev/null || true
+            exit "$rc"
+          }
+          trap finish_avd EXIT
           sleep 5
           kill -0 "$emu_pid"
           timeout 240 adb -s emulator-5554 wait-for-device
