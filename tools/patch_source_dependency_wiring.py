@@ -59,6 +59,7 @@ def main():
     p.add_argument("audio",type=Path)
     p.add_argument("irr",type=Path)
     p.add_argument("sqlite",type=Path)
+    p.add_argument("--irr-bmp-integer",action="store_true",help="Accept only independently observed integer BMP candidate archive")
     a=p.parse_args();root=a.upstream.resolve()
     if subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()!=PIN:
         raise ValueError("Android source pin mismatch")
@@ -66,6 +67,8 @@ def main():
     pending=[]
     # Validate every input and target before any write.
     for group,source_rel,target_rel,old_blob,expected in DEPS:
+        if group=="irr" and a.irr_bmp_integer:
+            expected="284b1b6595282a495b437566eed89b3323740edcd6a660f32d396264b6a6a5ee"
         src=paths[group]/source_rel;dst=root/target_rel
         if not src.is_file() or sha(src)!=expected:
             raise ValueError(f"Source-built binary digest mismatch: {group}/{source_rel}")
