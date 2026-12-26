@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ffadf94c49f59654554fef5cadc8fa761fa0c839
+          ref: 24de033f73f9344e2f976689ec24b51c0be9e172
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -105,11 +105,11 @@ jobs:
           python3 tools/patch_replay.py upstream
           python3 tools/patch_surrender_guard.py upstream
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision ffadf94c49f59654554fef5cadc8fa761fa0c839
+          python3 tools/patch_diagnostics.py upstream --source-revision 24de033f73f9344e2f976689ec24b51c0be9e172
           python3 tools/patch_picture_import.py upstream
           python3 tools/patch_asset_repair.py --self-test
           python3 tools/patch_asset_repair.py upstream
-          python3 tools/patch_windbot_android_aot.py upstream "$RUNNER_TEMP/wbbridge.c"
+          python3 tools/patch_windbot_android_aot.py upstream "$RUNNER_TEMP/wbbridge.c" --qa-loopback-probe
           git -C upstream diff --check
           mkdir -p upstream/libs/arm64-v8a upstream/src/main/assets/{defaults,update,licenses}
           touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
