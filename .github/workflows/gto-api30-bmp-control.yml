@@ -1,0 +1,99 @@
+name: API30 valid BMP original vs integer conversion diagnostic (synthetic only)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-api30-bmp-control.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bmp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [original, integer]
+    env:
+      GTO_BMP_CASE: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/irrlicht1-8-4
+          ref: 2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5
+          path: deps-irr
+          persist-credentials: false
+          sparse-checkout: |
+            /LICENSE
+            /include/
+            /source/Irrlicht/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Free original toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "emulator" "system-images;android-30;google_apis;x86_64" || test -f "$ANDROID_HOME/system-images/android-30/google_apis/x86_64/system.img"
+          test -x "$ANDROID_HOME/ndk/28.2.13676358/ndk-build"
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          command -v ffmpeg
+      - name: Compile matched original or single-source integer candidate
+        run: |
+          set -euo pipefail
+          bash qa/irr_bmp_api30/build.sh deps-irr "$ANDROID_HOME" "$RUNNER_TEMP/irr-bmp" 2>&1 | tee qa-evidence/build.txt
+          cp "$RUNNER_TEMP/irr-bmp/opcode-inventory.txt" qa-evidence/
+          cp "$RUNNER_TEMP/irr-bmp/include-path.patch" qa-evidence/
+      - name: Actual valid BMP decode on Android11 translated ARM64
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | timeout 90 "$sdk/avdmanager" create avd --force --name GTO_BMP --device pixel --package "system-images;android-30;google_apis;x86_64" --path "$ANDROID_AVD_HOME/GTO_BMP.avd"
+          "$ANDROID_HOME/emulator/emulator" -avd GTO_BMP -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/emu.log" 2>&1 </dev/null &
+          emu=$!
+          trap 'timeout 10 adb -s emulator-5554 logcat -d -s DMGX_IRR_QA:I AndroidRuntime:E ndk_translation:E libc:F DEBUG:F > qa-evidence/runtime.txt || true; timeout 8 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120);do
+            if [[ "$(timeout 6 adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]];then ready=1;break;fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell getprop ro.build.version.sdk | tee qa-evidence/api.txt
+          adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tee qa-evidence/abi.txt
+          adb -s emulator-5554 shell getconf PAGE_SIZE | tee qa-evidence/page.txt
+          test "$(tr -d '\r\n' < qa-evidence/api.txt)" = 30
+          grep -qw arm64-v8a < <(tr ',' ' ' < qa-evidence/abi.txt)
+          test "$(tr -d '\r\n' < qa-evidence/page.txt)" = 4096
+          adb -s emulator-5554 install -r "$RUNNER_TEMP/irr-bmp/synthetic.apk"
+          adb -s emulator-5554 shell am start -W -n io.github.ogc52hz.irrqa/.MainActivity
+          for i in $(seq 1 45);do
+            timeout 8 adb -s emulator-5554 logcat -d -s DMGX_IRR_QA:I AndroidRuntime:E ndk_translation:E libc:F DEBUG:F > qa-evidence/runtime.txt
+            if grep -q 'PASS original Irrlicht PNG JPEG and BMP' qa-evidence/runtime.txt;then break;fi
+            if grep -q 'Fatal signal' qa-evidence/runtime.txt;then break;fi
+            sleep 2
+          done
+          grep -F 'PASS PNG 64 exact RGBA pixels' qa-evidence/runtime.txt
+          grep -F 'PASS JPEG 256 RGB pixels' qa-evidence/runtime.txt
+          grep -F 'PASS BMP 187 exact RGB pixels' qa-evidence/runtime.txt
+          grep -F 'PASS original Irrlicht PNG JPEG and BMP' qa-evidence/runtime.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GTO-API30-BMP-${{ matrix.variant }}-EVIDENCE-ONLY
+          path: qa-evidence/
+          retention-days: 2
+          if-no-files-found: warn
