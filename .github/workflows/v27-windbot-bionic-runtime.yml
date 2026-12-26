@@ -1,0 +1,133 @@
+name: V27 WindBot AOT API36 synthetic runtime (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-windbot-bionic-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  arm64-aot-runtime:
+    # Public repository, standard free x86_64 runner only; no private input.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        image: [google_apis, google_apis_ps16k]
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4f202dc4c8c53d5c0889a2d6551cabc93c34d315
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Rebuild exact pinned experimental WindBot and synthetic harness
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
+          python3 tools/patch_windbot_aot_poc.py windbot | tee qa-evidence/prepare-source.txt
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" || test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          export PATH="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          timeout 12m dotnet publish windbot/net8/WindBotAndroidAot.csproj -c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$RUNNER_TEMP/windbot-bionic-poc" 2>&1 | tee qa-evidence/publish.txt
+          # Prior compile evidence did not contain the binary; compare and record a fresh same-source build digest.
+          actual="$(sha256sum "$RUNNER_TEMP/windbot-bionic-poc/Windbot.so" | cut -d' ' -f1)"
+          echo "Prior compile sha256=f006137bbba24a16ed6c1cff5f680d7386d8fff83c03d74dcf0452c83f9e4039 fresh=$actual" | tee qa-evidence/rebuilt-sha.txt
+          bash tools/android_windbot_aot_runtime.sh prepare "$RUNNER_TEMP/wbqa" "$RUNNER_TEMP/windbot-bionic-poc" 2>&1 | tee qa-evidence/harness.txt
+      - name: Prepare standard free runner KVM and exact Google APIs page-size image
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          # Documented standard-runner setup: GitHub's 2024 Android virtualization changelog.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-36;${{ matrix.image }};x86_64"
+          set +e
+          yes | "$sdk/sdkmanager" --install "platform-tools" "emulator" "$image" > "$RUNNER_TEMP/sdk-install.log" 2>&1
+          install_result=$?
+          set -e
+          if [ ! -d "$ANDROID_HOME/system-images/android-36/${{ matrix.image }}/x86_64" ]; then
+            tail -25 "$RUNNER_TEMP/sdk-install.log" | tee qa-evidence/image-unavailable.txt
+            exit 1
+          fi
+          "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-evidence/kvm.txt
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/dmgx-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$sdk/avdmanager" create avd --force --name DMGX_SYNTHETIC_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.avd"
+          test -f "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee qa-evidence/avd.txt
+          grep -Fx DMGX_SYNTHETIC_QA qa-evidence/avd.txt
+          echo "SDK image present, install pipeline status=$install_result" | tee qa-evidence/image.txt
+      - name: Boot disposable emulator and test real AOT initialization/DB
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          command -v adb
+          emu="$ANDROID_HOME/emulator/emulator"
+          "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$emu_pid"
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size 1280x720
+          adb -s emulator-5554 shell wm density 160
+          adb -s emulator-5554 shell wm size
+          adb -s emulator-5554 shell wm density
+          {
+            printf 'API='; adb -s emulator-5554 shell getprop ro.build.version.sdk
+            printf 'ABI='; adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+            printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE || adb -s emulator-5554 shell getconf PAGE_SIZE || echo unknown
+            printf 'FINGERPRINT='; adb -s emulator-5554 shell getprop ro.build.fingerprint
+            echo 'Emulator booted; translated x86_64; NOT physical ARM64'
+          } | tee qa-evidence/boot.txt
+          pages="$(adb -s emulator-5554 shell getconf PAGE_SIZE 2>/dev/null | tr -d '\r')"
+          expected=4096
+          if [ "${{ matrix.image }}" = google_apis_ps16k ]; then expected=16384; fi
+          if [ "$pages" != "$expected" ]; then
+            echo "Expected $expected-byte pages; actual=$pages; no certification" | tee qa-evidence/page-unverified.txt
+            exit 1
+          fi
+          abi="$(adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tr -d '\r')"
+          if ! grep -qw arm64-v8a <<<"${abi//,/ }"; then
+            echo "ARM64 translation not advertised; no ARM64 install attempted" | tee qa-evidence/abi-unverified.txt
+            exit 1
+          fi
+          bash tools/android_windbot_aot_runtime.sh runtime "$RUNNER_TEMP/wbqa" "$expected" 2>&1 | tee qa-evidence/control-runtime.txt
+      - name: Preserve only synthetic test logs (no APKs, no user data)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: V27-Windbot-Bionic-API36-${{ matrix.image }}-SYNTHETIC-EVIDENCE
+          path: qa-evidence/
+          retention-days: 1
+          if-no-files-found: warn
