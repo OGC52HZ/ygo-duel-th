@@ -1,0 +1,290 @@
+name: V27 production-equivalent AOT legacy and repeat UI matrix (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-windbot-production-equivalent-legacy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  arm64-aot-production-equivalent:
+    # Public repository, standard free x86_64 runner only; no private input.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - api: 30
+            image: google_apis
+          - api: 31
+            image: google_apis
+          - api: 32
+            image: google_apis
+          - api: 35
+            image: google_apis
+          - api: 36
+            image: google_apis
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e7bff7742133a683bab2470d76bd499553fbb013
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro-android
+          ref: 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51806155830
+          name: V27-asset-repair-code-only-NOT-PLAYABLE
+          path: prior
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Rebuild exact pinned experimental WindBot and original Android bridge
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
+          python3 tools/patch_windbot_aot_poc.py windbot | tee qa-evidence/prepare-source.txt
+          # Sibling SDK projects share net8/; prevent nondeterministic NuGet assets overwrite.
+          cat > windbot/net8/Directory.Build.props <<'XML'
+          <Project>
+            <PropertyGroup>
+              <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+              <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+              <BaseOutputPath>bin/$(MSBuildProjectName)/</BaseOutputPath>
+            </PropertyGroup>
+          </Project>
+          XML
+          dotnet --info | tee qa-evidence/sdk.txt
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" || test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          export PATH="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          timeout 12m dotnet publish windbot/net8/WindBotAndroidAot.csproj -c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$RUNNER_TEMP/windbot-bionic-poc" 2>&1 | tee qa-evidence/publish.txt
+          # Prior compile evidence did not contain the binary; compare and record a fresh same-source build digest.
+          actual="$(sha256sum "$RUNNER_TEMP/windbot-bionic-poc/Windbot.so" | cut -d' ' -f1)"
+          echo "Prior compile sha256=f006137bbba24a16ed6c1cff5f680d7386d8fff83c03d74dcf0452c83f9e4039 fresh=$actual" | tee qa-evidence/rebuilt-sha.txt
+          # Microsoft.Data.Sqlite 10.0.16 pins SQLitePCLRaw.bundle_e_sqlite3 2.1.14.
+          # linux-bionic RID wrongly resolves the glibc native .so. Select the matching
+          # OFFICIAL Android AAR from the same dependency author/version, fail on digest.
+          curl --fail --silent --show-error --location --max-time 90 'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' -o "$RUNNER_TEMP/sqlite-android.nupkg"
+          python3 - "$RUNNER_TEMP/sqlite-android.nupkg" "$RUNNER_TEMP/windbot-bionic-poc/libe_sqlite3.so" <<'PY' | tee qa-evidence/sqlite-android-source.txt
+          import sys,zipfile,hashlib,io,pathlib,struct
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          assert hashlib.sha256(data).hexdigest()=="ca0abf7f28d6559c8cf7b767a70ef6ec2109cb9bdd93dfe6266c65d893788fdf"
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              aar=z.read("lib/net6.0-android31.0/SQLitePCLRaw.lib.e_sqlite3.android.aar")
+          with zipfile.ZipFile(io.BytesIO(aar)) as z:
+              b=z.read("jni/arm64-v8a/libe_sqlite3.so")
+          assert hashlib.sha256(b).hexdigest()=="a578840c80adc0f319f05bef43f798ebe0b38bcb3e9526f925f700e16f5b1d9b"
+          assert struct.unpack_from("<H",b,18)[0]==183
+          off=struct.unpack_from("<Q",b,32)[0]; size,num=struct.unpack_from("<HH",b,54)
+          ph=[struct.unpack_from("<IIQQQQQQ",b,off+i*size) for i in range(num)]
+          assert all(x[-1]>=16384 for x in ph if x[0]==1)
+          assert all((x[3]+x[6])%16384==0 for x in ph if x[0]==0x6474e552)
+          assert b"libc.so.6"+bytes([0]) not in b
+          pathlib.Path(sys.argv[2]).write_bytes(b)
+          print("PASS official Android SQLitePCLRaw 2.1.14 AArch64 library, 16 KiB alignment and RELRO")
+          PY
+          test "$actual" = fb4e67c8ff22210e1451722820b8e55454cdf8df5593a988347727befecb8a6a
+          echo '3075fb717f58042e6a1e48dbef28528b2af7d4b6b01a00a5773caa52af3a4ead  prior/EDOPro-debug.apk' | sha256sum -c -
+          python3 tools/patch_startup.py upstream
+          python3 tools/patch_storage.py upstream
+          python3 tools/patch_native_extract.py upstream
+          python3 tools/patch_voice.py upstream
+          python3 tools/patch_replay.py upstream
+          python3 tools/patch_surrender_guard.py upstream
+          python3 ffa/install-module.py upstream
+          python3 tools/patch_diagnostics.py upstream --source-revision e7bff7742133a683bab2470d76bd499553fbb013
+          python3 tools/patch_picture_import.py upstream
+          python3 tools/patch_asset_repair.py --self-test
+          python3 tools/patch_asset_repair.py upstream
+          python3 tools/patch_windbot_android_aot.py upstream "$RUNNER_TEMP/wbbridge.c"
+          git -C upstream diff --check
+          mkdir -p upstream/libs/arm64-v8a upstream/src/main/assets/{defaults,update,licenses}
+          touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
+          python3 - <<'PY' | tee qa-evidence/native-prior.txt
+          import zipfile,pathlib,hashlib
+          with zipfile.ZipFile("prior/EDOPro-debug.apk") as z:
+              assert z.testzip() is None
+              for lib in ("libEDOProClient.so","libocgcore.so","libassetcopier.so","libdmgx_ffa.so"):
+                  b=z.read("lib/arm64-v8a/"+lib);pathlib.Path("upstream/libs/arm64-v8a",lib).write_bytes(b);print(hashlib.sha256(b).hexdigest(),lib)
+              lic=z.read("assets/licenses/DMGX-Thai-Latin-LICENSE.txt")
+              assert hashlib.sha256(lic).hexdigest()=="075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125"
+              pathlib.Path("upstream/src/main/assets/licenses/DMGX-Thai-Latin-LICENSE.txt").write_bytes(lic)
+          PY
+          cp "$RUNNER_TEMP/windbot-bionic-poc/Windbot.so" upstream/libs/arm64-v8a/libwindbotaot.so
+          cp "$RUNNER_TEMP/windbot-bionic-poc/libe_sqlite3.so" upstream/libs/arm64-v8a/
+          clang="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
+          "$clang" -shared -fPIC "$RUNNER_TEMP/wbbridge.c" -o upstream/libs/arm64-v8a/libdmgx_wb_bridge.so -llog -ldl -Wl,-z,max-page-size=16384,-z,common-page-size=16384
+          python3 tools/check_windbot_api28_imports.py upstream/libs/arm64-v8a "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28" | tee qa-evidence/api28-imports.txt
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > upstream/local.properties
+          echo 'org.gradle.jvmargs=-Xmx4096M' >> upstream/gradle.properties
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path("upstream/build.gradle");s=p.read_text();old="\t\tmavenCentral()\n\t\tgoogle()"
+          assert s.count(old)==2
+          s=s.replace(old,"\t\tgoogle()\n\t\tmavenCentral()")
+          anchor="useLegacyPackaging = true"
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+'\n            keepDebugSymbols += ["**/*.so"]')
+          p.write_text(s)
+          PY
+          if ! (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace) 2>&1 | tee qa-evidence/gradle.txt; then
+            grep -q '429\|Too Many Requests' qa-evidence/gradle.txt || exit 1
+            sleep 120
+            (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace) 2>&1 | tee -a qa-evidence/gradle.txt
+          fi
+          apk=upstream/build/outputs/apk/debug/EDOPro-debug.apk
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk/apksigner" verify --verbose "$apk" | tee qa-evidence/base-signature.txt
+          "$sdk/zipalign" -c -P 16 4 "$apk"
+          "$sdk/aapt" dump badging "$apk" | tee qa-evidence/badging.txt
+          grep -F "sdkVersion:'28'" qa-evidence/badging.txt
+          grep -F "targetSdkVersion:'36'" qa-evidence/badging.txt
+          grep -F "native-code: 'arm64-v8a'" qa-evidence/badging.txt
+          grep -F "package: name='io.github.ogc52hz.dmgxduel'" qa-evidence/badging.txt
+          "$sdk/aapt" dump permissions "$apk" | tee qa-evidence/permissions.txt
+          ! grep -E 'android.permission.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' qa-evidence/permissions.txt
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml | tee qa-evidence/manifest.txt
+          grep -E 'extractNativeLibs.*(0xffffffff|true)' qa-evidence/manifest.txt
+          ! grep -i 'mono.*runtime\|mono.*provider' qa-evidence/manifest.txt
+          grep -F 'io.github.edo9300.edopro.PictureImportActivity' qa-evidence/manifest.txt
+          sha256sum "$apk" | tee qa-evidence/base-sha.txt
+          python3 - "$apk" <<'PY' | tee qa-evidence/elf.txt
+          import sys,zipfile,struct,hashlib
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              libs=[n for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+              assert len(libs)==7 and not any("mono" in n.lower() for n in libs)
+              for n in libs:
+                  b=z.read(n);assert z.getinfo(n).compress_type==zipfile.ZIP_DEFLATED
+                  assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==183
+                  off=struct.unpack_from("<Q",b,32)[0];ents,num=struct.unpack_from("<HH",b,54)
+                  ph=[struct.unpack_from("<IIQQQQQQ",b,off+i*ents) for i in range(num)]
+                  assert all(x[-1]>=16384 for x in ph if x[0]==1)
+                  print(hashlib.sha256(b).hexdigest(),n,"RELRO ends",[hex(x[3]+x[6]) for x in ph if x[0]==0x6474e552])
+              assert not any("ffa-private/" in n or n.endswith(".cdb") or n.lower().endswith((".mp3",".wav",".ogg",".flac")) for n in z.namelist())
+              dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              for marker in (b"Lio/github/edo9300/edopro/AssetCopyPolicy;",b"Lio/github/edo9300/edopro/PictureImportActivity;",b"Lio/github/edo9300/edopro/StartupDiagnostics;",b"Llibwindbot/windbot/WindBot;",b"AOT_RUN_DISPATCH_OK"):
+                  assert marker in dex,marker
+              assert b"AOT_QA_LOCAL_TCP_OK" not in dex and b"AOT_QA_LOCAL_TCP_FAILED" not in dex
+              assert b"MANAGED_OUTPUT" not in z.read("lib/arm64-v8a/libdmgx_wb_bridge.so")
+              print("PASS no synthetic probe/debug injection or managed capture in candidate bridge")
+          PY
+          /usr/bin/python3 -c 'import PIL;print(PIL.__version__)' || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil)
+          /usr/bin/python3 tools/android_windbot_production_equiv_qa.py prepare "$apk" "$RUNNER_TEMP/fixture-unsigned.apk" prior/EDOPro-debug.apk | tee qa-evidence/fixture-prepare.txt
+          "$sdk/zipalign" -f -P 16 4 "$RUNNER_TEMP/fixture-unsigned.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          keytool -genkeypair -keyalg RSA -keysize 2048 -validity 30 -alias synthetic-ci -keystore "$RUNNER_TEMP/synthetic.jks" -storepass synthetic-test-only -keypass synthetic-test-only -dname "CN=Disposable synthetic QA" >/dev/null
+          "$sdk/apksigner" sign --ks "$RUNNER_TEMP/synthetic.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out "$RUNNER_TEMP/fixture.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          "$sdk/apksigner" verify --verbose "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-signature.txt
+          "$sdk/zipalign" -c -P 16 4 "$RUNNER_TEMP/fixture.apk"
+          sha256sum "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-sha.txt
+      - name: Prepare standard free runner KVM and exact Google APIs page-size image
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          # Documented standard-runner setup: GitHub's 2024 Android virtualization changelog.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64"
+          set +e
+          yes | "$sdk/sdkmanager" --install "platform-tools" "emulator" "$image" > "$RUNNER_TEMP/sdk-install.log" 2>&1
+          install_result=$?
+          set -e
+          if [ ! -d "$ANDROID_HOME/system-images/android-${{ matrix.api }}/${{ matrix.image }}/x86_64" ]; then
+            tail -25 "$RUNNER_TEMP/sdk-install.log" | tee qa-evidence/image-unavailable.txt
+            exit 1
+          fi
+          "$ANDROID_HOME/emulator/emulator" -accel-check | tee qa-evidence/kvm.txt
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/dmgx-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          # API30 default hardware width320 caused its OS to clamp a requested
+          # 1024 viewport to640. Use documented Pixel hardware profile for API30–32.
+          if [ "${{ matrix.api }}" -le 32 ]; then
+            "$sdk/avdmanager" list device | grep -i pixel | head -10 || true
+            echo no | "$sdk/avdmanager" create avd --force --name DMGX_SYNTHETIC_QA --device pixel --package "$image" --path "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.avd"
+          else
+            echo no | "$sdk/avdmanager" create avd --force --name DMGX_SYNTHETIC_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.avd"
+          fi
+          grep -E '^hw.lcd.(width|height|density)' "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.avd/config.ini" | tee qa-evidence/avd-display.txt
+          test -f "$ANDROID_AVD_HOME/DMGX_SYNTHETIC_QA.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee qa-evidence/avd.txt
+          grep -Fx DMGX_SYNTHETIC_QA qa-evidence/avd.txt
+          echo "SDK image present, install pipeline status=$install_result" | tee qa-evidence/image.txt
+      - name: Boot disposable emulator and test real AOT initialization/DB
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          command -v adb
+          emu="$ANDROID_HOME/emulator/emulator"
+          "$emu" -avd DMGX_SYNTHETIC_QA -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/dmgx-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'grep -E "Boot completed|^ERROR |^FATAL " "$RUNNER_TEMP/dmgx-emulator.log" | tail -20 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$emu_pid"
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size 1024x640
+          adb -s emulator-5554 shell wm density 160
+          adb -s emulator-5554 shell wm size
+          adb -s emulator-5554 shell wm density
+          {
+            printf 'API='; adb -s emulator-5554 shell getprop ro.build.version.sdk
+            adb -s emulator-5554 shell cat /proc/meminfo | head -3
+            printf 'ABI='; adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+            printf 'PAGE='; adb -s emulator-5554 shell getconf PAGESIZE || adb -s emulator-5554 shell getconf PAGE_SIZE || echo unknown
+            printf 'FINGERPRINT='; adb -s emulator-5554 shell getprop ro.build.fingerprint
+            echo 'Emulator booted; translated x86_64; NOT physical ARM64'
+          } | tee qa-evidence/boot.txt
+          pages="$(adb -s emulator-5554 shell getconf PAGE_SIZE 2>/dev/null | tr -d '\r')"
+          expected=4096
+          if [ "${{ matrix.image }}" = google_apis_ps16k ]; then expected=16384; fi
+          if [ "$pages" != "$expected" ]; then
+            echo "Expected $expected-byte pages; actual=$pages; no certification" | tee qa-evidence/page-unverified.txt
+            exit 1
+          fi
+          abi="$(adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tr -d '\r')"
+          if ! grep -qw arm64-v8a <<<"${abi//,/ }"; then
+            echo "ARM64 translation not advertised; no ARM64 install attempted" | tee qa-evidence/abi-unverified.txt
+            exit 1
+          fi
+          /usr/bin/python3 -u tools/android_windbot_production_equiv_qa.py run --serial emulator-5554 --api '${{ matrix.api }}' --page "$expected" --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence 2>&1 | tee qa-evidence/control-runtime.txt
+      - name: Preserve only synthetic test logs (no APKs, no user data)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: V27-Windbot-Production-Equivalent-Legacy-API${{ matrix.api }}-${{ matrix.image }}-SYNTHETIC-EVIDENCE
+          path: qa-evidence/
+          retention-days: 1
+          if-no-files-found: warn
