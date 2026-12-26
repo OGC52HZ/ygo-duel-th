@@ -1,4 +1,5 @@
 name: GTO DUEL V27 actual original local replay synthetic UI (NOT release)
+# QA follow-up: inspect only the recorded app-owned EDOPro replay directory.
 on:
   push:
     branches: [v27-thai-recovery]
