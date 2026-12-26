@@ -1,4 +1,4 @@
-name: V27 modern NDK original client with source-built dependency candidates (NOT release)
+name: V27 modern native and AOT original UI integration (synthetic, NOT release)
 on:
   push:
     branches: [v27-thai-recovery]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   compile-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       OS_NAME: linux
       USE_BUNDLED_FONT: 1
@@ -49,6 +49,7 @@ jobs:
             /COPYING
             /.gitmodules
             /gframe/
+            /notices/
             /ocgcore
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -95,6 +96,36 @@ jobs:
             /source/Irrlicht/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: DuelingDomain/dueling-domain-engine
+          ref: 1e6940f98bc866483bb5dc6dabf7648849ac97e8
+          path: candidate
+          sparse-checkout: |
+            /packages/duel-server/domain-core/patches/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: efc21aa433b88cd35b7c37db4072a35c58d9d435
+          path: candidate-core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lua/lua
+          ref: 75ea9ccbea7c4886f30da147fb67b693b2624c26
+          path: candidate-lua
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -119,6 +150,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/patch_client_looper.py upstream
+          g++ -std=c++17 -O2 -I upstream/deps/edopro/gframe tests/test_bufferio_utf16.cpp -o "$RUNNER_TEMP/bufferio-original"
+          "$RUNNER_TEMP/bufferio-original" | tee qa-evidence/bufferio-original.log
+          python3 tools/patch_client_utf16_traits.py upstream
+          g++ -std=c++17 -O2 -DDMGX_NEW_TRAITS -I upstream/deps/edopro/gframe tests/test_bufferio_utf16.cpp -o "$RUNNER_TEMP/bufferio-patched"
+          "$RUNNER_TEMP/bufferio-patched" | tee qa-evidence/bufferio-patched.log
+          cmp qa-evidence/bufferio-original.log qa-evidence/bufferio-patched.log
           python3 tools/patch_side_multiset.py upstream
           python3 tools/patch_startup.py upstream
           python3 tools/patch_storage.py upstream
@@ -176,11 +213,74 @@ jobs:
           assert font in (root/"libEDOProClient.so").read_bytes()
           print("PASS OFL Thai-Latin font embedded; full app/physical test NOT performed")
           PY
+      - name: Rebuild optional FFA and production-equivalent AOT bridge, assemble internal code-only base
+        run: |
+          set -euo pipefail
+          bash tools/build_modern_aot_base.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
+      - name: Generate original native UI and AI fixture, sign with disposable QA key
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -c 'import PIL;print(PIL.__version__)' || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil)
+          apk=upstream/build/outputs/apk/debug/EDOPro-debug.apk
+          /usr/bin/python3 tools/android_windbot_modern_qa.py prepare "$apk" "$RUNNER_TEMP/fixture-unsigned.apk" upstream/libs/arm64-v8a | tee qa-evidence/fixture-prepare.txt
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/zipalign" -f -P 16 4 "$RUNNER_TEMP/fixture-unsigned.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          keytool -genkeypair -keyalg RSA -keysize 2048 -validity 7 -alias synthetic-ci -keystore "$RUNNER_TEMP/synthetic.jks" -storepass synthetic-test-only -keypass synthetic-test-only -dname 'CN=Disposable modern synthetic QA' >/dev/null
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/synthetic.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out "$RUNNER_TEMP/fixture.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          "$bt/apksigner" verify --verbose "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-signature.txt
+          "$bt/zipalign" -c -P 16 4 "$RUNNER_TEMP/fixture.apk"
+          sha256sum "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-sha.txt
+      - name: Prepare standard free Android 16 16KiB translated emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-36;google_apis_ps16k;x86_64"
+          yes | "$sdk/sdkmanager" --install "emulator" "$image" || test -f "$ANDROID_HOME/system-images/android-36/google_apis_ps16k/x86_64/system.img"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/modern-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$sdk/avdmanager" create avd --force --name DMGX_MODERN_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_MODERN_QA.avd"
+          test -f "$ANDROID_AVD_HOME/DMGX_MODERN_QA.ini"
+      - name: Test actual original native UI and local non-probe AOT bot duel
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -avd DMGX_MODERN_QA -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/modern-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/modern-emulator.log" | tail -40 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$emu_pid"
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size 1024x640
+          adb -s emulator-5554 shell wm density 160
+          {
+            adb -s emulator-5554 shell getprop ro.build.version.sdk
+            adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+            adb -s emulator-5554 shell getconf PAGE_SIZE
+            adb -s emulator-5554 shell getprop ro.build.fingerprint
+            echo 'Translated ARM64, NOT physical phone'
+          } | tee qa-evidence/boot.txt
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 36
+          test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+          /usr/bin/python3 -u tools/android_windbot_modern_qa.py run --serial emulator-5554 --api 36 --page 16384 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence 2>&1 | tee qa-evidence/modern-ui-runtime.txt
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: V27-modern-native-integrated-EVIDENCE-ONLY
+          name: V27-modern-native-AOT-synthetic-UI-EVIDENCE-ONLY
           path: qa-evidence/
           retention-days: 2
           if-no-files-found: warn
