@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 24de033f73f9344e2f976689ec24b51c0be9e172
+          ref: 3ddc7d7b98414e8de25258322b275b7000887d1e
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -105,7 +105,7 @@ jobs:
           python3 tools/patch_replay.py upstream
           python3 tools/patch_surrender_guard.py upstream
           python3 ffa/install-module.py upstream
-          python3 tools/patch_diagnostics.py upstream --source-revision 24de033f73f9344e2f976689ec24b51c0be9e172
+          python3 tools/patch_diagnostics.py upstream --source-revision 3ddc7d7b98414e8de25258322b275b7000887d1e
           python3 tools/patch_picture_import.py upstream
           python3 tools/patch_asset_repair.py --self-test
           python3 tools/patch_asset_repair.py upstream
