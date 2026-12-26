@@ -1,0 +1,222 @@
+{
+  "scope": "Pinned public source notice metadata for the GTO V27 native QA checkout; not release clearance",
+  "verification": "Fetched identified exact source paths, encoded returned text as UTF-8, recomputed Git blob SHA-1 and SHA-256; all returned blob IDs matched. No license text, proprietary assets or binaries included.",
+  "entries": [
+    {
+      "repository": "edo9300/edopro-android",
+      "revision": "36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5",
+      "path": "LICENSE",
+      "git_blob_sha1": "5d0c9ebba096cd8ac62ab957879567534acc3414",
+      "sha256": "000caaca51ac23819062df99377e2aa8ef0a445cc66137f56a1777fe5028fa77",
+      "source_url": "https://github.com/edo9300/edopro-android/blob/36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5/LICENSE"
+    },
+    {
+      "repository": "edo9300/edopro",
+      "revision": "a56b9bbb4b28ead5b69f2faf0040d35f9314982a",
+      "path": "LICENSE",
+      "git_blob_sha1": "e365ed2f37e99e9e1fcba7e64a6fe563614d97d9",
+      "sha256": "092ee622331a024ab58bcde9aa9e318f1b91919b4347f73bc29ce7401b5cbfdc",
+      "source_url": "https://github.com/edo9300/edopro/blob/a56b9bbb4b28ead5b69f2faf0040d35f9314982a/LICENSE"
+    },
+    {
+      "repository": "edo9300/ygopro-core",
+      "revision": "9a0c558c2d686542f7914a6d529fd7aa57746aed",
+      "path": "LICENSE",
+      "git_blob_sha1": "655a62a399577d88189d1683530aa4afd9c7dfb5",
+      "sha256": "a41ba74388f0ccea349231375fee6da760aebfc8f71f4b998a7f3656d890e674",
+      "source_url": "https://github.com/edo9300/ygopro-core/blob/9a0c558c2d686542f7914a6d529fd7aa57746aed/LICENSE"
+    },
+    {
+      "repository": "kcat/openal-soft",
+      "revision": "f5e0eef34db3a3ab94b61a2f99f84f078ba947e7",
+      "path": "COPYING",
+      "git_blob_sha1": "8d5d0000656d57b6fc8118c1078aa3172b7c02ec",
+      "sha256": "d808ce217e5b611854da622b57ec29fe545584c48bc5352fae72a4b6e5074a15",
+      "source_url": "https://github.com/kcat/openal-soft/blob/f5e0eef34db3a3ab94b61a2f99f84f078ba947e7/COPYING"
+    },
+    {
+      "repository": "xiph/ogg",
+      "revision": "bada45718453ac27b56773ae663f7e65112f6a6e",
+      "path": "COPYING",
+      "git_blob_sha1": "6111c6c5a6b95057e43d36b7c217b073bf5f9b22",
+      "sha256": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814",
+      "source_url": "https://github.com/xiph/ogg/blob/bada45718453ac27b56773ae663f7e65112f6a6e/COPYING"
+    },
+    {
+      "repository": "xiph/vorbis",
+      "revision": "d22c3ab5f633460abc2532feee60ca0892134cbf",
+      "path": "COPYING",
+      "git_blob_sha1": "153b926a152a6bdd3230f64c0583a146d797f52e",
+      "sha256": "29e9914e6173b7061b7d48c25e6159fc1438326738bc047cc7248abc01b271f6",
+      "source_url": "https://github.com/xiph/vorbis/blob/d22c3ab5f633460abc2532feee60ca0892134cbf/COPYING"
+    },
+    {
+      "repository": "xiph/flac",
+      "revision": "f764434a39e8a8715d5871bb263189e5a7298280",
+      "path": "COPYING.Xiph",
+      "git_blob_sha1": "d8295f0ed7dfa373a4024ce111c636ed3466c6c9",
+      "sha256": "fa27cb11f13f97b0c5f3ff363b1e2610c6efe87ed175779cb2a78e44eb19d34c",
+      "source_url": "https://github.com/xiph/flac/blob/f764434a39e8a8715d5871bb263189e5a7298280/COPYING.Xiph"
+    },
+    {
+      "repository": "ProjectIgnis/windbot",
+      "revision": "bffe6b62679c8b2fafea8f59740e03a132517da4",
+      "path": "LICENSE",
+      "git_blob_sha1": "896d34edf1300982b71f12de42493d35fe2855ae",
+      "sha256": "cf5bd2b3f4048fd5b0f5485d26cfef37034dc93a48f36ea1b6cf4e55ce5cd6d1",
+      "source_url": "https://github.com/ProjectIgnis/windbot/blob/bffe6b62679c8b2fafea8f59740e03a132517da4/LICENSE"
+    },
+    {
+      "repository": "DuelingDomain/dueling-domain-engine",
+      "revision": "1e6940f98bc866483bb5dc6dabf7648849ac97e8",
+      "path": "LICENSE",
+      "git_blob_sha1": "655a62a399577d88189d1683530aa4afd9c7dfb5",
+      "sha256": "a41ba74388f0ccea349231375fee6da760aebfc8f71f4b998a7f3656d890e674",
+      "source_url": "https://github.com/DuelingDomain/dueling-domain-engine/blob/1e6940f98bc866483bb5dc6dabf7648849ac97e8/LICENSE"
+    },
+    {
+      "repository": "edo9300/ygopro-core",
+      "revision": "efc21aa433b88cd35b7c37db4072a35c58d9d435",
+      "path": "LICENSE",
+      "git_blob_sha1": "655a62a399577d88189d1683530aa4afd9c7dfb5",
+      "sha256": "a41ba74388f0ccea349231375fee6da760aebfc8f71f4b998a7f3656d890e674",
+      "source_url": "https://github.com/edo9300/ygopro-core/blob/efc21aa433b88cd35b7c37db4072a35c58d9d435/LICENSE"
+    },
+    {
+      "repository": "freetype/freetype",
+      "revision": "fbbcf50367403a6316a013b51690071198962920",
+      "path": "docs/FTL.TXT",
+      "git_blob_sha1": "c406d150fa57aaf7a5b950b6cf302daeba1d0bb9",
+      "sha256": "08c135755dd589039470f1fdbb400daaabaaa50d0b366d19cebff4d22986baa1",
+      "source_url": "https://github.com/freetype/freetype/blob/fbbcf50367403a6316a013b51690071198962920/docs/FTL.TXT"
+    },
+    {
+      "repository": "libevent/libevent",
+      "revision": "4c908dde58ef780eeefcc9df4db3063ca62ea862",
+      "path": "LICENSE",
+      "git_blob_sha1": "402ca50896cd094f020f5d6b2b1b0178bead627c",
+      "sha256": "ff02effc9b331edcdac387d198691bfa3e575e7d244ad10cb826aa51ef085670",
+      "source_url": "https://github.com/libevent/libevent/blob/4c908dde58ef780eeefcc9df4db3063ca62ea862/LICENSE"
+    },
+    {
+      "repository": "edo9300/irrlicht1-8-4",
+      "revision": "2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5",
+      "path": "LICENSE",
+      "git_blob_sha1": "07c05965f8a54e49ffa3cb8b1e4c40fcfdcb8261",
+      "sha256": "861ef3d2a7d29b6625338ce500df161d6ef3495e8b060c802f2cec685eb58195",
+      "source_url": "https://github.com/edo9300/irrlicht1-8-4/blob/2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5/LICENSE"
+    },
+    {
+      "repository": "edo9300/irrlicht1-8-4",
+      "revision": "2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5",
+      "path": "source/Irrlicht/libpng/LICENSE",
+      "git_blob_sha1": "10075901f16aa70c0a5d56a0b69fa4343f947e3e",
+      "sha256": "0ad3bfee8be10e5519949e7af492e36bc349376b75fbeb412229a5967e3e9434",
+      "source_url": "https://github.com/edo9300/irrlicht1-8-4/blob/2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5/source/Irrlicht/libpng/LICENSE"
+    },
+    {
+      "repository": "edo9300/irrlicht1-8-4",
+      "revision": "2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5",
+      "path": "source/Irrlicht/jpeglib/README",
+      "git_blob_sha1": "014ad3017424327607d157a1a33307294d754aeb",
+      "sha256": "c791da525733040e622ed257c7b096b8f5191b332604ead0c6bc2b54cbd8e0d1",
+      "source_url": "https://github.com/edo9300/irrlicht1-8-4/blob/2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5/source/Irrlicht/jpeglib/README"
+    },
+    {
+      "repository": "edo9300/irrlicht1-8-4",
+      "revision": "2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5",
+      "path": "source/Irrlicht/zlib/README",
+      "git_blob_sha1": "5ca9d127edaf7a67158f284d8baa3f5f21db11e0",
+      "sha256": "53a466b504371dcdda1504c90d8121d4823921f03554c3526995fb2bae7159f9",
+      "source_url": "https://github.com/edo9300/irrlicht1-8-4/blob/2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5/source/Irrlicht/zlib/README"
+    },
+    {
+      "repository": "edo9300/irrlicht1-8-4",
+      "revision": "2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5",
+      "path": "source/Irrlicht/bzip2/LICENSE",
+      "git_blob_sha1": "cc614178cf79580e04671c4d6acfbe95028b1842",
+      "sha256": "4919cfb14a73cd64fcef67b107613970cf1659a09aa675dba31314f373bc7204",
+      "source_url": "https://github.com/edo9300/irrlicht1-8-4/blob/2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5/source/Irrlicht/bzip2/LICENSE"
+    },
+    {
+      "repository": "lua/lua",
+      "revision": "75ea9ccbea7c4886f30da147fb67b693b2624c26",
+      "path": "lua.h",
+      "git_blob_sha1": "9394c5ef8fd60ff266d8f73c0f9b4f246570d1a1",
+      "sha256": "d05e8e3b199aa51fec7c3d40f058a1e4f9aa76bb0587a9fe211f00c800f71a9d",
+      "source_url": "https://github.com/lua/lua/blob/75ea9ccbea7c4886f30da147fb67b693b2624c26/lua.h"
+    },
+    {
+      "repository": "freetype/freetype",
+      "revision": "fbbcf50367403a6316a013b51690071198962920",
+      "path": "docs/LICENSE.TXT",
+      "git_blob_sha1": "af5a1c50f65b81b864410b76e5cfcbac0847f467",
+      "sha256": "fd056de4196903a676208ef58cfddafc7d583d1f28fa2e44c309cf84a59e62fb",
+      "source_url": "https://github.com/freetype/freetype/blob/fbbcf50367403a6316a013b51690071198962920/docs/LICENSE.TXT"
+    },
+    {
+      "repository": "ProjectIgnis/windbot",
+      "revision": "bffe6b62679c8b2fafea8f59740e03a132517da4",
+      "path": "COPYING",
+      "git_blob_sha1": "be3f7b28e564e7dd05eaf59d64adba1a4065ac0e",
+      "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+      "source_url": "https://github.com/ProjectIgnis/windbot/blob/bffe6b62679c8b2fafea8f59740e03a132517da4/COPYING"
+    },
+    {
+      "repository": "edo9300/edopro-android",
+      "revision": "36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5",
+      "path": "COPYING",
+      "git_blob_sha1": "be3f7b28e564e7dd05eaf59d64adba1a4065ac0e",
+      "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+      "source_url": "https://github.com/edo9300/edopro-android/blob/36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5/COPYING"
+    },
+    {
+      "repository": "edo9300/edopro",
+      "revision": "a56b9bbb4b28ead5b69f2faf0040d35f9314982a",
+      "path": "COPYING",
+      "git_blob_sha1": "be3f7b28e564e7dd05eaf59d64adba1a4065ac0e",
+      "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+      "source_url": "https://github.com/edo9300/edopro/blob/a56b9bbb4b28ead5b69f2faf0040d35f9314982a/COPYING"
+    },
+    {
+      "repository": "edo9300/edopro",
+      "revision": "a56b9bbb4b28ead5b69f2faf0040d35f9314982a",
+      "path": "notices/COPYING.ygopro",
+      "git_blob_sha1": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "source_url": "https://github.com/edo9300/edopro/blob/a56b9bbb4b28ead5b69f2faf0040d35f9314982a/notices/COPYING.ygopro"
+    },
+    {
+      "repository": "edo9300/ygopro-core",
+      "revision": "9a0c558c2d686542f7914a6d529fd7aa57746aed",
+      "path": "COPYING",
+      "git_blob_sha1": "fe6b9036ba1818c79c15f802a586a9711ece2b97",
+      "sha256": "8d56b405468aad11f87ab5763f901e276e08d9646ff5c8481b1762b6b789e9ed",
+      "source_url": "https://github.com/edo9300/ygopro-core/blob/9a0c558c2d686542f7914a6d529fd7aa57746aed/COPYING"
+    },
+    {
+      "repository": "DuelingDomain/dueling-domain-engine",
+      "revision": "1e6940f98bc866483bb5dc6dabf7648849ac97e8",
+      "path": "COPYING",
+      "git_blob_sha1": "fe6b9036ba1818c79c15f802a586a9711ece2b97",
+      "sha256": "8d56b405468aad11f87ab5763f901e276e08d9646ff5c8481b1762b6b789e9ed",
+      "source_url": "https://github.com/DuelingDomain/dueling-domain-engine/blob/1e6940f98bc866483bb5dc6dabf7648849ac97e8/COPYING"
+    },
+    {
+      "repository": "edo9300/ygopro-core",
+      "revision": "efc21aa433b88cd35b7c37db4072a35c58d9d435",
+      "path": "COPYING",
+      "git_blob_sha1": "fe6b9036ba1818c79c15f802a586a9711ece2b97",
+      "sha256": "8d56b405468aad11f87ab5763f901e276e08d9646ff5c8481b1762b6b789e9ed",
+      "source_url": "https://github.com/edo9300/ygopro-core/blob/efc21aa433b88cd35b7c37db4072a35c58d9d435/COPYING"
+    },
+    {
+      "repository": "lua/lua",
+      "revision": "6e22fedb74cf0c9b6656e9fce8b7331db847c605",
+      "path": "lua.h",
+      "git_blob_sha1": "f3ea590d9cd6e2a73523571ffb070b6461eac82a",
+      "sha256": "3b77329f9deed929a5cbe7a7d5fc81ebbb63fd869a49e0a9302fe9240caf1930",
+      "source_url": "https://github.com/lua/lua/blob/6e22fedb74cf0c9b6656e9fce8b7331db847c605/lua.h"
+    }
+  ]
+}
