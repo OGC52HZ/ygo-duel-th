@@ -2,7 +2,7 @@
 
 **Status: NOT RELEASE READY.** This is a recovery-branch QA record, not an APK release or a certification of all Android devices.
 
-Checked 2026-12-25. Recovery branch only; `main` is unchanged.
+Checked 2026-12-26. Recovery branch only; `main` is unchanged.
 
 ## Evidence already obtained
 
@@ -12,15 +12,17 @@ Checked 2026-12-25. Recovery branch only; `main` is unchanged.
 | Asset copy and repair | [API 36 targeted regression](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51806552289) | Synthetic payload; covers initial install, warm run, missing directory/config recovery, upgrade, failed repair and successful retry. Existing user data preserved. |
 | Large asset extraction | [API 36 scale regression](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51804561609) | Synthetic payload, 36,000 generated files; install and copy completed. Config-preservation fix subsequently tested in repair regression above. |
 | Picture import | [API 34/36 SAF validation](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51799932626) | Generated images, actual document picker on test emulator, safe ZIP validation and rollback tested. Does not establish rights to distribute third-party artwork. |
+| Thai locale text review | 25,217/25,217 records and 52,733 populated Thai fields matched review evidence | Text audit only, preserving original English names; source-version placeholders and pinned-runtime discrepancies remain separately documented. No private locale data is committed. |
 | Thai font and theme loading | [API 36 native GUI test](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51808242430) | Synthetic Thai labels and distinct generated backgrounds. Sampled native main/deck labels legible; full production menu, all effect strings and actual production skins remain unverified. |
 
 ## Release gates — all required, no implied pass
 
 - [x] SDK target and ABI packaging inspected: minimum API 28, ARM64; no broad storage permission.
-- [x] Internal testing build signature, ZIP/manifest and native ELF segment alignment inspected.
+- [x] Internal testing build signature, ZIP/manifest and native ELF segment alignment inspected. Latest private QA package includes the reviewed locale with narrowly scoped, version-specific runtime text adjustments; not a published release.
 - [x] Original EDOPro startup and native UI demonstrated with synthetic test data on selected translated Android emulator APIs.
 - [ ] Install, cold start, warm start and recovery against the exact final signed APK on physical Android ARM64 devices. API 28, 29 and 33 are not covered by the current translated emulator tests; physical 16 KiB page-size compatibility remains unverified.
-- [ ] Validate the final APK's complete authorized assets, Thai menu, all 25,217 Thai effect/prompt records with English names, actual themes and audio. Rights must be documented; no copyrighted soundtrack or unverified assets may be committed.
+- [x] Private Thai locale text review and exact evidence coverage for 25,217 records complete; original IDs and English names preserved.
+- [ ] Validate the final APK's complete authorized assets, Thai menu, runtime prompts/effects, actual themes and audio. The locale text audit does not establish all card behaviors on Android. Rights must be documented; no copyrighted soundtrack or unverified assets may be committed.
 - [ ] Recheck online and LAN 1v1, team modes, AI, Test Hand, Replay, Spectator and YDK import/export on that exact release. Linux native-engine tests and synthetic Android tests are valuable but not substitutes.
 - [ ] Full three-/four-player free-for-all with complete supported-card semantics and actual match completion: current experimental subset is not a full implementation.
 - [ ] Player reconnection and recovery after interrupted active duels.
