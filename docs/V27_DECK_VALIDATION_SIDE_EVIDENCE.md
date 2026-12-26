@@ -51,3 +51,21 @@ No executable, APK, user card data or generated private input committed. Add Nex
 ## 2026-12-26 Android compile-only integration
 
 Run [51942628944](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51942628944) of source-check workflow commit `55ef22fb65f3d2209df3ac6e4db8c6b9eef9a59d` passed both jobs. At actual pinned client checkout, the patch output and independent `sha256sum` gave `bcd127e0a12501bd20ab2c4f268bdc9f57d7b685b0ce55244b9b4f26e3137b6b`; NDK build log records `[arm64-v8a] Compile++ : EDOProClient <= deck_manager.cpp`, then linked and installed `libEDOProClient.so`. Gradle `BUILD SUCCESSFUL`, signed code-only APK inspection passed. The original DMGX launcher patch also ran before AAPT/Gradle. This verifies compilation/packaging, not startup/gameplay, new AOT runtime or full private resources. Old Mono/NDK21 compile-only target remains unsuitable as a final Android16 release. The general workflow now stores text evidence only, no APK. Actual controlled localhost Best-of-3 baseline/fixed CI [51943328337](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51943328337) is pending as of this checkpoint. Do not claim match pass until observed.
+
+
+## 2026-12-26 actual original localhost match regression PASS
+
+[GitHub Actions run 51943328337](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51943328337), job 160598645770, Ubuntu 22.04 standard free runner. Authored test `standard_qa/room_host_match.py` and runner `standard_qa/run_room_match_host.sh`; exact pinned original client/core/Lua compiled with original public dependency cache and existing replay/surrender fixes. Only Side Deck map comparison changes between red and green builds. Synthetic Normal-only 40 Main / 5 Side cards, localhost real EDOPro TCP server, two independent clients and observer, no public room or private data.
+
+- Baseline observed invalid new high-sorting Side ID accepted, actual 2–0 match completed.
+- Fixed built actual original native room rejected appended ID with SIDEERROR, left player unready; same-card-pool exchange accepted and side card appeared in actual second-round starting hand; previous loser alone received turn selection only after both valid side submissions.
+- Fixed completed independent 2–0 (two rounds) and 2–1 (three rounds) matches, actual native winner messages validated per round, final rematch prompt/observer wait and rematch decline verified.
+- Controlled surrender finishes isolate match coordination and siding, not naturally played full battles or all card effects. No Android, GUI, WAN, physical-device or full-card certification.
+
+Observed exact SHA-256:
+```
+359d99a3f5fef7f1906a2412804816e7dd8853a668e776c39986a78092be2848  baseline ygoprodll
+f9d2c4c26c38292ad03952efc58c277c844256c39b88d0f51440361fb77717dc  fixed ygoprodll
+2590e6b6e8383cf271a16ea38023b347056b1a08773420337656793e6de9f136  same libocgcore.so
+```
+Only source/diagnostic logs published, no binary/game resource. Both complete match runs pass with patched native Linux host; Android AOT/full UI remains outstanding.
