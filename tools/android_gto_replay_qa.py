@@ -54,8 +54,13 @@ try:
  assert adb.text("pidof",smoke.PKG)
  print("PASS original native Test Hand entry with actual five-card hand and LP8000, no external network")
  # Only the application's own, newly generated replay; never import outside files.
+ # The startup marker identifies the selected app-owned EDOPro folder.
+ work=adb.read("files/working_dir").decode("utf-8").strip()
+ assert work in (f"/storage/emulated/0/Android/data/{smoke.PKG}/files/EDOPro", f"/data/user/0/{smoke.PKG}/files/EDOPro", f"/data/data/{smoke.PKG}/files/EDOPro"), "Unexpected app-owned EDOPro root"
+ replay_dir=work+"/replay"
+ assert adb.shell("run-as",smoke.PKG,"test","-d",replay_dir,check=False).returncode==0, "Expected app-owned replay directory not present"
  def replay_names():
-  names=adb.text("run-as",smoke.PKG,"ls","-1","files/replay").splitlines()
+  names=adb.text("run-as",smoke.PKG,"ls","-1",replay_dir).splitlines()
   return sorted(x for x in names if x.lower().endswith(".yrpx"))
  assert replay_names()==[], "Expected fresh empty replay directory"
  # Source SingleMode::StopPlay(false) and default saveHandTest=true trigger native save dialog.
@@ -68,7 +73,7 @@ try:
   if len(names)==1:break
   time.sleep(1)
  assert len(names)==1 and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2}-[0-9]{2}\.yrpX",names[0]), "New native timestamped replay not observed"
- replay=adb.read("files/replay/"+names[0]);assert 32<len(replay)<1024*1024 and replay[:4]==b"yrpX"
+ replay=adb.read(replay_dir+"/"+names[0]);assert 32<len(replay)<1024*1024 and replay[:4]==b"yrpX"
  print("PASS native Test Hand saved one local YRPX",len(replay),hashlib.sha256(replay).hexdigest())
  assert magenta(saved)>20000, "Deck editor did not return after save"
  main=tap(250,42,"07-menu-after-save",saved,4)
@@ -85,7 +90,7 @@ try:
   time.sleep(.3)
  assert seen, "Playback did not render recorded five-card opening hand and LP8000"
  assert adb.text("pidof",smoke.PKG)
- assert hashlib.sha256(adb.read("files/replay/"+names[0])).digest()==hashlib.sha256(replay).digest()
+ assert hashlib.sha256(adb.read(replay_dir+"/"+names[0])).digest()==hashlib.sha256(replay).digest()
  print("PASS native self-generated YRPX playback restored opening hand and LP8000, unchanged replay bytes",amount)
 
 finally:
