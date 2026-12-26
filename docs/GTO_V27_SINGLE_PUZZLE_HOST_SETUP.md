@@ -1,0 +1,7 @@
+# GTO V27 original authored Single Mode puzzle: host setup PASS, Android pending
+
+A new local synthetic Lua puzzle was independently authored with two normal-card field positions, five synthetic deck cards per side, host LP8000 and opposing LP1000. No private database, real card names, external script input, network or protected artwork is required. The puzzle source is `tools/fixtures/QA_Original_Puzzle.lua` (SHA-256 `da8a9cf49f7f70af3fc7a00b3341b2e3ab7a671938e08ebe7e6249ff6d42ddf8`).
+
+The direct host test `tools/gto_puzzle_host_smoke.cpp` was compiled and actually run twice against the existing pinned Linux OCGCore 9a0c558c2d686542f7914a6d529fd7aa57746aed (host binary SHA-256 `12c63862c45e2c847af0f41996b694e23fdc370f08919797502e2844f670d063`). Both executions reported loaded=1, field counts 1,1, deck counts 5,5, errors=0, unknown cards=0. This establishes actual script-field initialization on the host and not complete puzzle play or Android.
+
+The [pending native UI run 52005300683](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52005300683) packages that one authored Lua fixture into the existing synthetic APK before disposable CI signing. Every other entry is byte-compared, including all eight native libraries. The original Single Mode menu, local puzzle selection, field rendering and LP8000 gate will be exercised on an Android16 translated emulator. The new source passed Python compilation; runtime has not yet been observed. No private asset or APK is published. Release gates remain open.
