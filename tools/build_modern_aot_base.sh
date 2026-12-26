@@ -54,6 +54,8 @@ second_hash="$(sha256sum "$RUNNER_TEMP/windbot-modern-repeat/Windbot.so" | cut -
 echo "Second independent source-built AOT candidate: $second_hash"
 test "$first_hash" = "$second_hash"
 echo "PASS exact same-run clean source rebuild; NEW runtime candidate, not the historical AOT binary"
+mkdir -p "$root/qa-evidence"
+printf "%s\n" "$first_hash" > "$root/qa-evidence/aot-rebuild-sha256.txt"
 "$llvm/llvm-readelf" -h -l -d "$RUNNER_TEMP/windbot-modern/Windbot.so"
 "$llvm/llvm-nm" -D --defined-only "$RUNNER_TEMP/windbot-modern/Windbot.so"
 curl --fail --silent --show-error --location --max-time 90 'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' -o "$RUNNER_TEMP/sqlite-android.nupkg"
