@@ -57,9 +57,9 @@ jobs:
       - name: Compile matched original or single-source integer candidate
         run: |
           set -euo pipefail
-          bash qa/irr_bmp_api30/build.sh deps-irr "$ANDROID_HOME" "$RUNNER_TEMP/irr-bmp" 2>&1 | tee qa-evidence/build.txt
-          cp "$RUNNER_TEMP/irr-bmp/opcode-inventory.txt" qa-evidence/
-          cp "$RUNNER_TEMP/irr-bmp/include-path.patch" qa-evidence/
+          bash qa/irr_bmp_api30/build.sh deps-irr "$ANDROID_HOME" "$RUNNER_TEMP/irr-qa" 2>&1 | tee qa-evidence/build.txt
+          cp "$RUNNER_TEMP/irr-qa/opcode-inventory.txt" qa-evidence/
+          cp "$RUNNER_TEMP/irr-qa/include-path.patch" qa-evidence/
       - name: Actual valid BMP decode on Android11 translated ARM64
         run: |
           set -euo pipefail
@@ -84,7 +84,7 @@ jobs:
           test "$(tr -d '\r\n' < qa-evidence/api.txt)" = 30
           grep -qw arm64-v8a < <(tr ',' ' ' < qa-evidence/abi.txt)
           test "$(tr -d '\r\n' < qa-evidence/page.txt)" = 4096
-          adb -s emulator-5554 install -r "$RUNNER_TEMP/irr-bmp/synthetic.apk"
+          adb -s emulator-5554 install -r "$RUNNER_TEMP/irr-qa/synthetic.apk"
           adb -s emulator-5554 shell am start -W -n io.github.ogc52hz.irrqa/.MainActivity
           for i in $(seq 1 45);do
             timeout 8 adb -s emulator-5554 logcat -d -s DMGX_IRR_QA:I AndroidRuntime:E ndk_translation:E libc:F DEBUG:F > qa-evidence/runtime.txt
