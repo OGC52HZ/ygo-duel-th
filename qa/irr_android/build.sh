@@ -33,7 +33,7 @@ b=b.replace(b"ALooper_pollAll(",b"ALooper_pollOnce(")
 assert hashlib.sha256(b).hexdigest()=="845b5b19b2f4cac1124a18bf9036b1ecb9a2c242e9bb7315a9b7d3e31478ea69"
 p.write_bytes(b)
 PY
-git -C "$source" diff --check
+git -c core.whitespace=cr-at-eol -C "$source" diff --check
 git -C "$source" diff -- source/Irrlicht/Android/jni/Android.mk source/Irrlicht/Android/CIrrDeviceAndroid.cpp > "$out/include-path.patch"
 ndk="$sdk/ndk/28.2.13676358";llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 cd "$source/source/Irrlicht/Android"
