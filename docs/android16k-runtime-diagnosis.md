@@ -22,3 +22,14 @@ Run [51914883805](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/5191488380
 - This same-source differential supports the layout diagnosis independently of ARM translation, while physical ARM64 and full application compatibility remain untested.
 - Artifact 17898629771, 6,146 bytes, SHA-256 `61a7954ce42a469dfd613b799c39b873bcb390c306bde74957afd45376d4b5fe`. Positive-control workflow SUCCESS, not a production gameplay pass.
 - Legacy source candidate: [Embeddinator build script](https://github.com/mono/Embeddinator-4000/blob/d5fed874566cd8c37e896505c30661507a5c8196/build/Android.cake) points to Xamarin Android 8.0.0.37 HEAD 376f684; [native source](https://github.com/dotnet/android/blob/376f684a59db044d6f509b8fd0170f304aa26ba3/src/monodroid/jni/Android.mk) uses old Mono headers, generated includes, JNI and -z relro but no 16KiB common-page linker option. Exact NuGet 0.4.0 metadata has no repository commit; package published 2018-04-30 and source project is archived. Do not infer binary-exact rebuild provenance from this historical candidate alone.
+
+## Bounded modern WindBot NativeAOT compile proof of concept (not a fix)
+
+Public source pinned to ProjectIgnis/windbot `bffe6b62679c8b2fafea8f59740e03a132517da4`, isolated generated project in `tools/patch_windbot_aot_poc.py` at `505284654ff3c43ae077c8a49791159cbddc1bd6`. Official .NET SDK 10.0.405/runtime 10.0.16 with NDK 28.2.13676358, experimental `linux-bionic-arm64` RID. First run [51915716882](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51915716882) generated only managed DLLs and correctly failed the native-library gate because PublishAot was omitted. Targeted workflow correction `80ae1982f82a3735e4d57fddf84813ba78ddc489` explicitly passed PublishAot=true. [Run 51916134105](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/51916134105), job 160512354399, **success (compile-only)**:
+
+- Windbot.so 8,124,256 bytes: SHA256 `f006137bbba24a16ed6c1cff5f680d7386d8fff83c03d74dcf0452c83f9e4039`.
+- AArch64 ELF, all PT_LOAD alignment >=16KiB, GNU_RELRO exact end 0x7b8000 and no rounding into next page. NEEDED libdl.so/libm.so/libc.so (not glibc).
+- Exported symbols: dmgx_wb_init, dmgx_wb_add_database, dmgx_wb_database_count, dmgx_wb_run.
+- Evidence-only ZIP artifact 17899677647 (5,733 bytes), SHA256 `cfafc44a2d3b57061c0926495b27e121aab0d03659f6babae003264c6be55dec`, temporary one-day retention. No application/APK or private inputs were uploaded.
+
+This does **not** replace existing WindBot, establish that SQLite dependencies, managed initialization or actual AI run on Android, resolve 16KiB production startup, or establish Android API28–36 compatibility. A separate Android runtime bridge test, real bot game integration and regression/device matrix would be required before any release change. Microsoft's Bionic NativeAOT support remains experimental.
