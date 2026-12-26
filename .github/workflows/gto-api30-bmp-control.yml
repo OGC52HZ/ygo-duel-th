@@ -46,8 +46,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for i in $(seq 1 10);do if test -r /dev/kvm && test -w /dev/kvm;then break;fi;sleep 1;done
+          stat -c "KVM mode=%a group=%G" /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg)
           command -v ffmpeg
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
       - name: Compile matched original or single-source integer candidate
         run: |
           set -euo pipefail
