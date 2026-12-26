@@ -9,7 +9,7 @@ permissions:
 jobs:
   compile-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 90
     env:
       OS_NAME: linux
       USE_BUNDLED_FONT: 1
@@ -280,7 +280,7 @@ jobs:
           yes | "$sdk/sdkmanager" --install "emulator" || test -x "$ANDROID_HOME/emulator/emulator"
           mkdir -p "$RUNNER_TEMP/v27-matrix-avds"
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/v27-matrix-avds" >> "$GITHUB_ENV"
-      - name: Sequential actual original UI and local AI duel with fail-closed evidence
+      - name: Bounded Pixel original UI and local AI matrix with fail-closed evidence
         run: |
           set -uo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -294,16 +294,16 @@ jobs:
             image="system-images;android-$api;google_apis;x86_64"
             avd="DMGX_MATRIX_$api"
             # Independently require evidence even if a child exits zero prematurely.
-            if bash tools/run_modern_android_one_qa.sh "$api" "$out" "$image" "$avd" "$sdk" "$fixture" </dev/null && python3 tools/check_modern_android_matrix_evidence.py "$api" "$out"; then
+            if timeout --kill-after=15s 720 bash tools/run_modern_android_one_qa.sh "$api" "$out" "$image" "$avd" "$sdk" "$fixture" </dev/null && python3 tools/check_modern_android_matrix_evidence.py "$api" "$out"; then
               echo "PASS API$api 4096 observed translated ARM64 original UI local AI evidence" | tee -a qa-evidence/matrix-status.txt
             else
               echo "FAIL API$api 4096; observed run failed, unavailable, or incomplete evidence" | tee -a qa-evidence/matrix-status.txt
               all_pass=0
             fi
-            adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+            timeout 8 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
             sleep 4
-            "$sdk/avdmanager" delete avd --name "$avd" || true
-            "$sdk/sdkmanager" --uninstall "$image" || true
+            timeout 20 "$sdk/avdmanager" delete avd --name "$avd" || true
+            timeout 30 "$sdk/sdkmanager" --uninstall "$image" || true
           done
           cat qa-evidence/matrix-status.txt
           test "$all_pass" = 1 || exit 1
