@@ -7,4 +7,6 @@ This ledger is aggregate evidence only. The local authorized mechanical input wa
 
 | 2026-12-26 15:44 | effect | 3000–5999 | 3000 | 3000 | 0 | 3223fd7c2021cd1b612f9c9889db643a550d17f780112d9396cb9f73c44df9ea |
 
-Twelve completed 500-card processes, all exit 0, private error files empty. Next untested offset effect 6000. This is not every-effect gameplay validation or physical APK testing.
+| 2026-12-26 15:46 | effect | 6000–8999 | 3000 | 3000 | 0 | a32018b12e6c27da92e77c69249bab723421882f79f5830e4ccb5f15c6976ec4 |
+
+Eighteen completed 500-card processes, all exit 0, private error files empty. Next untested offset effect 9000. This is not every-effect gameplay validation or physical APK testing.
