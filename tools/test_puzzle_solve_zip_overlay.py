@@ -9,7 +9,7 @@ sys.modules["android_runtime_smoke"]=types.ModuleType("android_runtime_smoke")
 modern=types.ModuleType("android_windbot_modern_qa")
 modern.prepare=lambda base,prior,native:shutil.copyfile(base,prior)
 sys.modules["android_windbot_modern_qa"]=modern
-pil=types.ModuleType("PIL");pil.Image=pil.ImageChops=None;sys.modules["PIL"]=pil
+pil=types.ModuleType("PIL");pil.Image=pil.ImageChops=pil.ImageOps=None;sys.modules["PIL"]=pil
 spec=importlib.util.spec_from_file_location("puzzle",target);qa=importlib.util.module_from_spec(spec);spec.loader.exec_module(qa)
 qa.PUZZLE=root/"fixtures/QA_Original_OneTurn.lua"
 if not qa.PUZZLE.is_file():qa.PUZZLE=root/"QA_Original_OneTurn.lua"
