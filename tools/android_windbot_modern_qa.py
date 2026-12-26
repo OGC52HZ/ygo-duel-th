@@ -11,8 +11,10 @@ from android_windbot_production_equiv_qa import run
 LIBS={"libEDOProClient.so","libocgcore.so","libassetcopier.so","libdmgx_ffa.so",
       "libwindbotaot.so","libe_sqlite3.so","libdmgx_wb_bridge.so","libopenal.so"}
 OPENAL="43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8"
+STRIPPED_OPENAL="20f35d85115b70ee0f2447ef9f8db21dbd66152e0e6c9009dfd2ede04d56eb7b"
 
 def prepare(base,out,native_dir,expected_openal=OPENAL):
+    assert expected_openal in (OPENAL,STRIPPED_OPENAL), "Unsupported OpenAL identity"
     assets=smoke.native_menu_assets()
     labels={2042:"QA ONLINE (do not open)",1200:"QA LAN",1201:"QA SINGLE",1202:"QA REPLAY",1204:"QA DECK",1210:"QA EXIT",1224:"QA CREATE",1211:"QA OK",1212:"QA CANCEL",1213:"YES",1214:"NO",1451:"QA SHOW CHANGELOG?",560:"QA QUERY",1218:"QA READY",1215:"QA START",2050:"QA AI",2051:"QA AI SETUP",2052:"QA BOT ROCK",2053:"QA MUTE",2054:"QA ADD BOT",1250:"QA HOST",100:"QA FIRST",101:"QA SECOND"}
     assets["config/strings.conf"]="".join(f"!system {i} {labels.get(i,'QA STRING '+str(i))}\n" for i in range(1,4001)).encode()
