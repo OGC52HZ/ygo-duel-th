@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+ <linearGradient id="ink" x1="0" y1="0" x2="0.8" y2="1"><stop stop-color="#102B3B"/><stop offset="1" stop-color="#07161F"/></linearGradient>
+ <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#90E7E3"/><stop offset=".46" stop-color="#35687A"/><stop offset="1" stop-color="#D78D50"/></linearGradient>
+ <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#A5FFF1"/><stop offset=".43" stop-color="#22D8C5"/><stop offset="1" stop-color="#128E9C"/></linearGradient>
+ <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFE1AA"/><stop offset=".48" stop-color="#FFB75D"/><stop offset="1" stop-color="#C97038"/></linearGradient>
+ <linearGradient id="steel" x1="0" y1="0" x2="0.15" y2="1"><stop stop-color="#FFFFFF"/><stop offset=".46" stop-color="#D9F7F5"/><stop offset="1" stop-color="#83B9C4"/></linearGradient>
+ </defs>
+<rect width="1024" height="1024" rx="210" fill="#07161F"/><rect x="24" y="24" width="976" height="976" rx="190" fill="url(#ink)" stroke="#284959" stroke-width="3"/>
+<g transform="translate(120,117) scale(2)"><g>
+ <path d="M196 12 L331 70 373 199 331 328 196 386 61 328 19 199 61 70 Z" fill="#04131B" stroke="#04131B" stroke-width="14"/>
+ <path d="M196 15 L328 73 369 199 328 325 196 383 64 325 23 199 64 73 Z" fill="url(#ink)" stroke="url(#rim)" stroke-width="6"/>
+ <path d="M196 34 L311 84 348 199 311 314 196 364 81 314 44 199 81 84Z" fill="none" stroke="#325666" stroke-width="1.6"/>
+ <path d="M103 113 L203 57 279 100 242 125 195 100 125 141 125 184 166 208 119 235 80 212 80 126 Z" fill="url(#teal)" stroke="#0A626A" stroke-width="2"/>
+ <path d="M285 285 L185 341 109 298 146 273 193 298 263 257 263 214 222 190 269 163 308 186 308 272 Z" fill="url(#gold)" stroke="#96572E" stroke-width="2"/>
+ <path d="M104 263 L273 96 290 115 121 282 Z" fill="#D7FFF9" opacity=".94"/>
+ <path d="M118 260 L268 110" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity=".78"/>
+ <path d="M196 179 L214 199 196 219 178 199Z" fill="#FFFFFF" stroke="#193A49" stroke-width="2.8"/>
+ <path d="M196 44 L196 53 M344 199 L353 199 M196 345 L196 354 M39 199 L48 199" stroke="#7BA6AD" stroke-width="3"/>
+</g></g></svg>
