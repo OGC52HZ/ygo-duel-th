@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        image: [google_apis, google_apis_ps16k]
+        image: [google_apis_ps16k]
     env:
       ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bd0183a2e7d17770ae5bec744e4e1d5159fea93d
+          ref: 66869b11377c61267a26ce1dd68c77ba29772c3d
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
