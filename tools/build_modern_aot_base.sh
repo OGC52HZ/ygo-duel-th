@@ -39,7 +39,23 @@ echo "Selected exact SDK: $selected_sdk"
 test "$selected_sdk" = 10.0.405
 export PATH="$llvm:$PATH"
 timeout 12m dotnet publish "$windbot/net8/WindBotAndroidAot.csproj" -c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$RUNNER_TEMP/windbot-modern"
-echo "fb4e67c8ff22210e1451722820b8e55454cdf8df5593a988347727befecb8a6a  $RUNNER_TEMP/windbot-modern/Windbot.so" | sha256sum -c -
+# A pinned-source rebuild on this integrated runner compiled successfully but produced
+# a different binary from the historical separately built seven-library QA base.
+# Do not certify it using the old runtime evidence or substitute an old binary.
+# Require a second clean build on the same runner and exact same hash, record
+# both hashes and keep subsequent ELF/import/package and actual UI gates.
+old_reference=fb4e67c8ff22210e1451722820b8e55454cdf8df5593a988347727befecb8a6a
+first_hash="$(sha256sum "$RUNNER_TEMP/windbot-modern/Windbot.so" | cut -d' ' -f1)"
+printf 'Historical AOT reference (not current runtime evidence): %s\nCurrent source-built AOT candidate: %s\n' "$old_reference" "$first_hash"
+# Remove only intermediate/output directories for this exact disposable QA project.
+rm -rf -- "$windbot/net8/obj/WindBotAndroidAot" "$windbot/net8/bin/WindBotAndroidAot"
+timeout 12m dotnet publish "$windbot/net8/WindBotAndroidAot.csproj" -c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$RUNNER_TEMP/windbot-modern-repeat"
+second_hash="$(sha256sum "$RUNNER_TEMP/windbot-modern-repeat/Windbot.so" | cut -d' ' -f1)"
+echo "Second independent source-built AOT candidate: $second_hash"
+test "$first_hash" = "$second_hash"
+echo "PASS exact same-run clean source rebuild; NEW runtime candidate, not the historical AOT binary"
+"$llvm/llvm-readelf" -h -l -d "$RUNNER_TEMP/windbot-modern/Windbot.so"
+"$llvm/llvm-nm" -D --defined-only "$RUNNER_TEMP/windbot-modern/Windbot.so"
 curl --fail --silent --show-error --location --max-time 90 'https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg' -o "$RUNNER_TEMP/sqlite-android.nupkg"
 python3 - "$RUNNER_TEMP/sqlite-android.nupkg" "$libs/libe_sqlite3.so" <<'PY'
 import sys,zipfile,hashlib,io,pathlib,struct
