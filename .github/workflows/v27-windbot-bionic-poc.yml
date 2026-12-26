@@ -1,0 +1,78 @@
+name: WindBot NativeAOT Android ARM64 compile POC (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-windbot-bionic-poc.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  managed-arm64-compile-experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 505284654ff3c43ae077c8a49791159cbddc1bd6
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Prepare exact public source and official NDK
+        run: |
+          set -euo pipefail
+          mkdir -p poc-evidence
+          test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
+          git -C windbot rev-parse HEAD | tee poc-evidence/windbot-source.txt
+          dotnet --info | tee poc-evidence/dotnet-info.txt
+          python3 tools/patch_windbot_aot_poc.py windbot | tee poc-evidence/prepare.txt
+          git -C windbot diff --check
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --install "ndk;28.2.13676358" || test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version | tee poc-evidence/ndk-clang.txt
+      - name: Compile experimental modern Bionic NativeAOT WindBot shared library
+        run: |
+          set -euo pipefail
+          # Microsoft's official NativeAOT Bionic guide documents the experimental
+          # RID and two switches. This is NOT a supported production guarantee.
+          export PATH="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          timeout 18m dotnet publish windbot/net8/WindBotAndroidAot.csproj -c Release -r linux-bionic-arm64 -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$RUNNER_TEMP/windbot-bionic-poc" 2>&1 | tee poc-evidence/publish.txt
+          find "$RUNNER_TEMP/windbot-bionic-poc" -maxdepth 3 -type f -printf '%f %s\n' | sort | tee poc-evidence/output-files.txt
+          lib="$(find "$RUNNER_TEMP/windbot-bionic-poc" -maxdepth 2 -type f \( -name 'Windbot.so' -o -name 'libWindbot.so' -o -iname 'windbotandroidaot.so' \) | head -1)"
+          test -n "$lib"
+          sha256sum "$lib" | tee poc-evidence/library-sha256.txt
+          readelf -h -lW -dW "$lib" | tee poc-evidence/library-elf.txt
+          readelf --dyn-syms --wide "$lib" | grep -E 'dmgx_wb_(init|add_database|database_count|run)' | tee poc-evidence/library-exports.txt
+          for symbol in dmgx_wb_init dmgx_wb_add_database dmgx_wb_database_count dmgx_wb_run; do
+            grep -qw "$symbol" poc-evidence/library-exports.txt
+          done
+          python3 - "$lib" <<'PY' | tee poc-evidence/structural.txt
+          import sys,pathlib,struct,subprocess
+          p=pathlib.Path(sys.argv[1]);b=p.read_bytes()
+          assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==183
+          off=struct.unpack_from("<Q",b,32)[0];ents,num=struct.unpack_from("<HH",b,54)
+          ph=[struct.unpack_from("<IIQQQQQQ",b,off+i*ents) for i in range(num)]
+          loads=[x for x in ph if x[0]==1]
+          assert loads and all(x[-1]>=16384 for x in loads)
+          for r in [x for x in ph if x[0]==0x6474e552]:
+              end=r[3]+r[6];rounded=(end+16383)&~16383
+              print("RELRO end",hex(end),"16KiB rounded",hex(rounded))
+              # Fail on measured overlapping legacy writable tail, not just ELF p_align.
+              assert end==rounded or not any(x[0]==1 and x[1]&2 and x[3]<=end<x[3]+x[6] for x in loads)
+          needed=subprocess.check_output(["readelf","-dW",str(p)],text=True)
+          assert "libc.so.6" not in needed, "glibc library cannot be used in Android"
+          print("PASS compile-only ARM64 Bionic ELF/RELRO and 4 exported bridge symbols; NO Android runtime or gameplay test")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: V27-WindBot-Bionic-NativeAOT-COMPILE-POC-EVIDENCE
+          path: poc-evidence/
+          retention-days: 1
