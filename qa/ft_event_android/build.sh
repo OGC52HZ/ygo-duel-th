@@ -9,7 +9,29 @@ ndk="$sdk/ndk/28.2.13676358";llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bi
 opts=(-G Ninja "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF)
 cmake -S "$ft" -B "$out/ft-build" "${opts[@]}" -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_PNG=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_BZip2=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_HarfBuzz=TRUE -DFT_WITH_ZLIB=OFF -DFT_WITH_PNG=OFF -DFT_WITH_BZIP2=OFF -DFT_WITH_HARFBUZZ=OFF
 cmake --build "$out/ft-build" --target freetype -j2
-cmake -S "$event" -B "$out/event-build" "${opts[@]}" -DEVENT__LIBRARY_TYPE=STATIC -DEVENT__DISABLE_OPENSSL=ON -DEVENT__DISABLE_TESTS=ON -DEVENT__DISABLE_REGRESS=ON -DEVENT__DISABLE_BENCHMARK=ON -DEVENT__DISABLE_SAMPLES=ON -DEVENT__DISABLE_THREAD_SUPPORT=OFF
+# Android Bionic implements POSIX threads in libc, not a separate libpthread.
+# The generic CMake FindThreads test failed on this NDK; establish actual
+# required linkage with a cross-compiled independent probe before setting it.
+cat > "$out/pthread-probe.c" <<'C'
+#include <pthread.h>
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static void *worker(void *unused) {
+    (void)unused;
+    pthread_mutex_lock(&mutex);
+    pthread_mutex_unlock(&mutex);
+    return 0;
+}
+int main(void) {
+    pthread_t t;
+    if (pthread_create(&t, 0, worker, 0)) return 1;
+    return pthread_join(t, 0);
+}
+C
+"$llvm/aarch64-linux-android28-clang" -std=c11 "$out/pthread-probe.c" -Wl,--no-undefined -o "$out/pthread-probe"
+"$llvm/llvm-readelf" -d "$out/pthread-probe" | grep -F 'Shared library: [libc.so]'
+"$llvm/llvm-readelf" --dyn-syms "$out/pthread-probe" | grep -E 'pthread_create|pthread_join|pthread_mutex_(lock|unlock)'
+echo 'PASS NDK28 ARM64 API28 libc pthread link probe; runtime still requires JNI event QA'
+cmake -S "$event" -B "$out/event-build" "${opts[@]}" -DCMAKE_HAVE_LIBC_PTHREAD=1 -DEVENT__LIBRARY_TYPE=STATIC -DEVENT__DISABLE_OPENSSL=ON -DEVENT__DISABLE_TESTS=ON -DEVENT__DISABLE_REGRESS=ON -DEVENT__DISABLE_BENCHMARK=ON -DEVENT__DISABLE_SAMPLES=ON -DEVENT__DISABLE_THREAD_SUPPORT=OFF
 cmake --build "$out/event-build" --target event_core_static event_pthreads_static -j2
 ftlib="$(find "$out/ft-build" -name libfreetype.a -type f -print -quit)"
 corelib="$(find "$out/event-build" -name libevent_core.a -type f -print -quit)"
