@@ -1,0 +1,87 @@
+name: V27 canonical WindBot AOT cross-workspace source identity QA (NO APK)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/v27-aot-canonical-repro.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  aot-source-repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Canonical same-source AOT builds with actual pinned ILLink tasks
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
+          python3 tools/patch_windbot_aot_poc.py windbot
+          cat > windbot/net8/Directory.Build.props <<'XML'
+          <Project>
+            <PropertyGroup>
+              <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+              <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+              <BaseOutputPath>bin/$(MSBuildProjectName)/</BaseOutputPath>
+            </PropertyGroup>
+          </Project>
+          XML
+          test ! -e global.json
+          cat > global.json <<'JSON'
+          {"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}
+          JSON
+          test "$(dotnet --version)" = 10.0.405
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --install "ndk;28.2.13676358" || test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          export PATH="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+          export NUGET_PACKAGES="$RUNNER_TEMP/aot-canonical-nuget"
+          # Verify the exact same Microsoft task assembly as the private build.
+          dotnet restore windbot/net8/WindBotAndroidAot.csproj -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json
+          assembly="$NUGET_PACKAGES/microsoft.net.illink.tasks/10.0.16/tools/net/ILLink.Tasks.dll"
+          echo "b26875be12d5265a679134a1ec6edc88281477c88d97124092e9fa59d6d08dca  $assembly" | sha256sum -c -
+          test ! -e windbot/net8/Directory.Build.targets
+          cat > windbot/net8/Directory.Build.targets <<XML
+          <Project>
+            <UsingTask TaskName="ComputeManagedAssemblies" AssemblyFile="$assembly" TaskFactory="AssemblyTaskFactory" Override="true" />
+            <UsingTask TaskName="ILLink" AssemblyFile="$assembly" TaskFactory="AssemblyTaskFactory" Override="true" />
+          </Project>
+          XML
+          # Identical compiler PathMap as the actual private build. The regular
+          # CI AOT digest is a separate, already-tested binary, not evidence for this one.
+          args=(-c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true "-p:PathMap=$GITHUB_WORKSPACE=/home/runner/work/ygo-duel-th/ygo-duel-th" --source https://api.nuget.org/v3/index.json)
+          timeout 10m dotnet publish windbot/net8/WindBotAndroidAot.csproj "${args[@]}" --output "$RUNNER_TEMP/aot-canonical-first" 2>&1 | tee qa-evidence/publish-first.log
+          sha256sum "$RUNNER_TEMP/aot-canonical-first/Windbot.so" | tee qa-evidence/first-sha.txt
+          python3 tools/elf_section_hash_inventory.py "$RUNNER_TEMP/aot-canonical-first/Windbot.so" > qa-evidence/first-sections.json
+          # Clear only isolated generated outputs, not source.
+          rm -rf -- windbot/net8/obj/WindBotAndroidAot windbot/net8/bin/WindBotAndroidAot windbot/net8/obj/ExecutorBase windbot/net8/bin/ExecutorBase
+          timeout 10m dotnet publish windbot/net8/WindBotAndroidAot.csproj "${args[@]}" --output "$RUNNER_TEMP/aot-canonical-second" 2>&1 | tee qa-evidence/publish-second.log
+          sha256sum "$RUNNER_TEMP/aot-canonical-second/Windbot.so" | tee qa-evidence/second-sha.txt
+          python3 tools/elf_section_hash_inventory.py "$RUNNER_TEMP/aot-canonical-second/Windbot.so" > qa-evidence/second-sections.json
+          first=$(sha256sum "$RUNNER_TEMP/aot-canonical-first/Windbot.so" | cut -d' ' -f1)
+          second=$(sha256sum "$RUNNER_TEMP/aot-canonical-second/Windbot.so" | cut -d' ' -f1)
+          expected=0c9a9b8856e934aa613d9293a0c4aeacf7b7953c45fb65adc3b3f13eb2483a54
+          printf 'Private canonical reference: %s\nCI first: %s\nCI second: %s\n' "$expected" "$first" "$second" | tee qa-evidence/comparison.txt
+          test "$first" = "$second"
+          test "$first" = "$expected"
+          echo 'PASS exact cross-workspace canonical source-built AOT identity; actual UI runtime remains a distinct gate'
+      - name: Keep only text section hashes and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: V27-AOT-canonical-cross-workspace-EVIDENCE-ONLY
+          path: qa-evidence/
+          retention-days: 2
+          if-no-files-found: warn
