@@ -170,7 +170,22 @@ def run(serial,page,apk,out):
         # Pinned wPhase parent x480,y310 and btnEP x320..370,y0..20;
         # prior visually verified host turn2 rightmost phase button.
         # End host's empty turn, let actual bot play Battle Phase.
-        tap(825,320,"12-host-end-turn",board,wait=2,minimum=100)
+        # Prior actual 16KiB screenshot11 proved standby animation still
+        # hid EP (0/616 neutral pixels), while later screenshot12 had
+        # the full gray EP button (616/616). Wait for that exact UI
+        # readiness condition, never blindly tap/assume phase change.
+        visible=False
+        for attempt in range(12):
+            ep=snap("11b-host-end-phase-button-ready")
+            pixels=list(ep.crop((803,313,847,327)).getdata())
+            neutral=sum(max(c)-min(c)<10 and 40<sum(c)/3<240 for c in pixels)
+            if neutral>=550:visible=True;break
+            time.sleep(1)
+        assert visible,"Original host End Phase button not visibly ready"
+        print("PASS original rightmost End Phase button visible",neutral,"/",len(pixels))
+        tap(825,320,"12-host-end-turn",ep,wait=2,minimum=100)
+        wait_log("(Go to End)",25,count=2)
+        wait_log("(Go to Draw)",25,count=3)
         l=wait_log("direct attack!!",45)
         l=wait_log("1 got damage , LifePoint left = ",45)
         vals=[int(x) for x in re.findall(r"1 got damage , LifePoint left = ([0-9]+)",l)]
