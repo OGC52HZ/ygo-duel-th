@@ -231,7 +231,7 @@ jobs:
           assert font in (root/"libEDOProClient.so").read_bytes()
           print("PASS OFL Thai-Latin font embedded; full app/physical test NOT performed")
           PY
-      - name: Rebuild optional FFA and independently repeat pinned AOT build, assemble internal code-only base
+      - name: Rebuild pinned FFA and AOT, verify official packages with bounded transient download retry
         run: |
           set -euo pipefail
           bash tools/build_modern_aot_base.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
