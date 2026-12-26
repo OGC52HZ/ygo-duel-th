@@ -3,7 +3,7 @@
 """Original native Single Mode only, one authored synthetic one-turn puzzle. No external input or network."""
 import argparse, hashlib, pathlib, tempfile, time, zipfile, subprocess
 from copy import copy
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 import android_runtime_smoke as smoke
 import android_windbot_modern_qa as modern
 PUZZLE = pathlib.Path(__file__).parent / "fixtures/QA_Original_OneTurn.lua"
@@ -39,6 +39,24 @@ def prepare(base,out,native):
                     if n not in new:assert zo.read(n)==zi.read(n)
                 assert zo.read("assets/defaults/"+pp)==PUZZLE.read_bytes()
     print("PASS authored one-turn puzzle plus three QA text labels; all unrelated entries and native libraries unchanged")
+def opponent_lp(img):
+    # The native LP uses yellow glyphs on a green/blue bar. Isolate glyphs,
+    # pad the ink bounding box, and constrain OCR to digits, including single 0.
+    import io
+    crop=img.convert("RGB").crop((810,8,870,32))
+    mask=Image.new("L",crop.size)
+    mask.putdata([0 if r>180 and g>180 and b<100 else 255 for r,g,b in crop.getdata()])
+    bbox=ImageOps.invert(mask).getbbox()
+    if not bbox:return ""
+    mask=ImageOps.expand(mask.crop(bbox),border=5,fill=255)
+    mask=mask.resize((mask.width*5,mask.height*5))
+    b=io.BytesIO();mask.save(b,format="PNG")
+    out=subprocess.run(["tesseract","stdin","stdout","--psm","10","-c","tessedit_char_whitelist=0123456789"],input=b.getvalue(),capture_output=True,check=True)
+    return out.stdout.decode("utf8","replace").strip()
+
+def opponent_bar(img):
+    return sum(b>140 and g>90 and r<80 and b>g for r,g,b in img.convert("RGB").crop((690,10,990,29)).getdata())
+
 def run(serial,apk,out):
     a=smoke.ADB(serial,False);out.mkdir(parents=True,exist_ok=True)
     assert a.text("getprop","sys.boot_completed")=="1" and a.text("getprop","ro.build.version.sdk")=="36"
@@ -93,9 +111,9 @@ def run(serial,apk,out):
         print("PASS actual original Single Mode selected authored one-turn puzzle; host LP8000")
         time.sleep(3)
         board=snap("05-ready-main")
-        opp_lp=ocr(board,(810,8,870,32))
+        opp_lp=opponent_lp(board)
         print("Initial opponent LP OCR",repr(opp_lp))
-        assert "800" in opp_lp and "8000" not in opp_lp,"Opponent starting LP800 not observed"
+        assert opp_lp=="800" and opponent_bar(board)>100,"Opponent starting LP800 with remaining bar not observed"
         a.shell("input","tap","665","320");time.sleep(2)
         battle=snap("06-battle-phase")
         # One visible host monster, one legal attack target; menu geometry from pinned ShowMenu.
@@ -119,10 +137,10 @@ def run(serial,apk,out):
             # Exact synthetic label is displayed by original native MSG_WIN for player 0 only.
             banner=ocr(cap,(390,282,955,382),psm=7)
             if "QA VICTORY" in banner.upper():
-                opp_zero=ocr(cap,(810,8,870,32))
-                if opp_zero.strip()=="0":victories.append(k)
-                print("Victory frame",k,repr(banner),"oppLP",repr(opp_zero))
-        assert victories,"Native victory banner with opponent LP0 not observed"
+                opp_zero=opponent_lp(cap)
+                if opp_zero=="0" and opponent_bar(cap)==0:victories.append(k)
+                print("Victory frame",k,repr(banner),"oppLP",repr(opp_zero),"bar pixels",opponent_bar(cap))
+        assert any(k+1 in victories for k in victories),"Native victory banner and zero LP not observed in two consecutive frames"
         print("PASS actual native Android Single Mode one-turn puzzle victory, opponent LP800 -> 0; frames",victories)
     finally:
         (out/"single-puzzle-runtime.log").write_text(log())
