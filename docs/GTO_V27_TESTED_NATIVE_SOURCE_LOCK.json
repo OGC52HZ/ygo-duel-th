@@ -1,0 +1,210 @@
+{
+  "status": "TESTED_SYNTHETIC_CODE_SOURCE_LOCK_NOT_FINAL_RELEASE",
+  "project": "GTO DUEL V27",
+  "repository": "OGC52HZ/ygo-duel-th",
+  "recovery_commit": "181541c32c4e850ab3c742e1f0179e0c53147810",
+  "run": 51994497427,
+  "job": 160770919593,
+  "runner": "ubuntu-24.04",
+  "ndk": "28.2.13676358",
+  "min_api": 28,
+  "compile_target_api": 36,
+  "java_major": 17,
+  "dotnet_sdk": "10.0.405",
+  "android_build_tools": "36.0.0",
+  "tested_emulator": "API36 x86_64 host translated ARM64 page 16384",
+  "checkout_sources": [
+    {
+      "repository": "edo9300/edopro-android",
+      "revision": "36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5",
+      "checkout_path": "upstream"
+    },
+    {
+      "repository": "edo9300/edopro",
+      "revision": "a56b9bbb4b28ead5b69f2faf0040d35f9314982a",
+      "checkout_path": "upstream/deps/edopro"
+    },
+    {
+      "repository": "edo9300/ygopro-core",
+      "revision": "9a0c558c2d686542f7914a6d529fd7aa57746aed",
+      "checkout_path": "upstream/deps/edopro/ocgcore"
+    },
+    {
+      "repository": "kcat/openal-soft",
+      "revision": "f5e0eef34db3a3ab94b61a2f99f84f078ba947e7",
+      "checkout_path": "deps-openal"
+    },
+    {
+      "repository": "xiph/ogg",
+      "revision": "bada45718453ac27b56773ae663f7e65112f6a6e",
+      "checkout_path": "deps-ogg"
+    },
+    {
+      "repository": "xiph/vorbis",
+      "revision": "d22c3ab5f633460abc2532feee60ca0892134cbf",
+      "checkout_path": "deps-vorbis"
+    },
+    {
+      "repository": "xiph/flac",
+      "revision": "f764434a39e8a8715d5871bb263189e5a7298280",
+      "checkout_path": "deps-flac"
+    },
+    {
+      "repository": "edo9300/irrlicht1-8-4",
+      "revision": "2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5",
+      "checkout_path": "deps-irr"
+    },
+    {
+      "repository": "ProjectIgnis/windbot",
+      "revision": "bffe6b62679c8b2fafea8f59740e03a132517da4",
+      "checkout_path": "windbot"
+    },
+    {
+      "repository": "DuelingDomain/dueling-domain-engine",
+      "revision": "1e6940f98bc866483bb5dc6dabf7648849ac97e8",
+      "checkout_path": "candidate"
+    },
+    {
+      "repository": "edo9300/ygopro-core",
+      "revision": "efc21aa433b88cd35b7c37db4072a35c58d9d435",
+      "checkout_path": "candidate-core"
+    },
+    {
+      "repository": "lua/lua",
+      "revision": "75ea9ccbea7c4886f30da147fb67b693b2624c26",
+      "checkout_path": "candidate-lua"
+    },
+    {
+      "repository": "freetype/freetype",
+      "revision": "fbbcf50367403a6316a013b51690071198962920",
+      "checkout_path": "deps-ft"
+    },
+    {
+      "repository": "libevent/libevent",
+      "revision": "4c908dde58ef780eeefcc9df4db3063ca62ea862",
+      "checkout_path": "deps-event"
+    }
+  ],
+  "direct_workflow_inputs": [
+    {
+      "path": ".github/workflows/gto-v27-replay.yml",
+      "git_blob_sha1": "e0df309b6a1a388b0b84df6d9c353cb3859e2b7a",
+      "sha256": "e722a65813f79b2df7a55f73ef3be93b59d59bce27b00f06ca45cbfc8a309ee7"
+    },
+    {
+      "path": "tools/patch_source_dependency_wiring.py",
+      "git_blob_sha1": "d35377673209df9d2a2e611d5f4923d38e5dd69f",
+      "sha256": "06084a3d71c95f4c6d31a9a56304792979f2e625fc66b1fc29be695a602655dc"
+    },
+    {
+      "path": "tools/patch_ftevent_source_wiring.py",
+      "git_blob_sha1": "37881066dcac40d3970be7d1451b83233a4a3138",
+      "sha256": "c4b8bb971a4fb2be6ea2a2fe8ed26c7b2f6f0d1454c100a9568045bbba576702"
+    },
+    {
+      "path": "tools/patch_client_looper.py",
+      "git_blob_sha1": "98e80bad9e0838f57e43bc8aa6a633de0542b7b7",
+      "sha256": "6e52123ba8801be2287e65971158ec60a8cb32574fd92ecd6ac921962c5c7bff"
+    },
+    {
+      "path": "tools/patch_client_utf16_traits.py",
+      "git_blob_sha1": "f7a5251fabd522acbd6e1c6d4de8394c6929b66e",
+      "sha256": "58b50d9cd5d4f89fdd6f366b4ba3f55e20fb21b0d6ce68ebd63b309a3684d1e6"
+    },
+    {
+      "path": "tools/patch_side_multiset.py",
+      "git_blob_sha1": "b89feab4257702beed2769c9c86f35c4d4d4dfa0",
+      "sha256": "0e33c78e04e0802374948c977981727b394d77de3c178ce8a18e82b7ee09aaa3"
+    },
+    {
+      "path": "tools/patch_startup.py",
+      "git_blob_sha1": "cf33957e180a8feb59e7d1d17f73f5844575446d",
+      "sha256": "48aaa8fed5693a024c6f046555bf83193a9449e1a32ba81fa002c2760131fdea"
+    },
+    {
+      "path": "tools/patch_storage.py",
+      "git_blob_sha1": "34d10344fb171a50d5793d9e5412a6341f846d6d",
+      "sha256": "e3e31d8a65ad7c643ec5ab9daa08c04e107d77500e5356c04cc538bbe53e92af"
+    },
+    {
+      "path": "tools/patch_native_extract.py",
+      "git_blob_sha1": "e75a0ed068d236b9b00564829771a594527e7451",
+      "sha256": "dd5a2b8251df9e41ae0c4101d3956da3dedcc23c7bcf203139dc3f2ee42a378e"
+    },
+    {
+      "path": "tools/patch_voice.py",
+      "git_blob_sha1": "215775ccbab2fec545cc90310ff906a442e70694",
+      "sha256": "0e456222df4559646e388ad376f422a644b6064af2fa2ece94aa86c0169934eb"
+    },
+    {
+      "path": "tools/patch_replay.py",
+      "git_blob_sha1": "942d642789e6eb5228e05546c1ed74260838b882",
+      "sha256": "8736c5264209db461f421fc4c4b02f1ba51aaac62fb0f87a7ed436788f441e88"
+    },
+    {
+      "path": "tools/patch_surrender_guard.py",
+      "git_blob_sha1": "57d083b13de71bb46d146282dc7c338a88636b39",
+      "sha256": "f07329eb68423e79587a7fddfa45556cb37478248b5e87516a8468399f502440"
+    },
+    {
+      "path": "tools/patch_diagnostics.py",
+      "git_blob_sha1": "ea3b206c9f3e6bce336b9afbbacbd6eb8b4995ae",
+      "sha256": "018ef7e0ca47140414645e92e5bda066ff513e60e85d4486f179a9070254f65c"
+    },
+    {
+      "path": "tools/patch_picture_import.py",
+      "git_blob_sha1": "7011bb8cddfd08a69fca0d2c09577fdbc9d4da1c",
+      "sha256": "bab955e92f98aae8da3538970782c8084f707fc83762adbafa3db1c84b8f435f"
+    },
+    {
+      "path": "tools/patch_asset_repair.py",
+      "git_blob_sha1": "2863e88f15e2fb6ab84e156a2849aa846044157f",
+      "sha256": "e3f27b28891a246695aeb9cf9046d4fe53c8f80cc9ea0e96d6ac107a2de91a55"
+    },
+    {
+      "path": "tools/patch_bundled_thai_font.py",
+      "git_blob_sha1": "08b48f504288081bb360ddf571b27d6320eee68c",
+      "sha256": "61e828d9675d61265297372b7d6b74f215f8f3a7cb9f2e25df7cb641a416943b"
+    },
+    {
+      "path": "tools/patch_gto_branding.py",
+      "git_blob_sha1": "ebf9bb6410bd593350682f46db8dc5d8102a0277",
+      "sha256": "9519afed5e3acfb5616f7a4c2e85edec0342ff19ffe26fed999bc387f1b415e5"
+    },
+    {
+      "path": "tools/patch_gto_android_icon.py",
+      "git_blob_sha1": "fb948d906d8fef61ec6a34b2c3943210c6dcfe0f",
+      "sha256": "2edc11c3401b39d7230939a829ba0bd484768edd54d41f643b595bfeea77acc7"
+    },
+    {
+      "path": "tools/build_modern_aot_base.sh",
+      "git_blob_sha1": "42d6cfa808c62b7b47361597b1927fa0cb2d32e4",
+      "sha256": "75f3b4cb83b43e4d45d8aa9c12c1b14112d83e884f786392cf4f4599e103bbc8"
+    },
+    {
+      "path": "tools/android_windbot_modern_qa.py",
+      "git_blob_sha1": "6581d3bac4f63e3d1cd3aac9224dfe958723db92",
+      "sha256": "fc1c1bd1067b3cec3a67c38a80a5a2125f76e2c9869105b7d8c0556f32923fe2"
+    },
+    {
+      "path": "tools/android_gto_replay_qa.py",
+      "git_blob_sha1": "390889bcd97d1c8a1da099dc76ba11748bbdd5a9",
+      "sha256": "d400a397e00d7c4a094934661a4e10d51d15bd4e781d43f082fa4153707d8569"
+    }
+  ],
+  "observed_native_sha256": {
+    "libdmgx_ffa.so": "c2fa1b0a3547993e55c6afa976bc134ecf3198ae57b871103c5bd1d42c8187da",
+    "libassetcopier.so": "b528231e4ae48c663a108c0b3927a34dcead426a66c9047c196e4df483b14ed4",
+    "libwindbotaot.so": "46a7e4da2916fa42959cf76bcab11b019d6c889f1664a270724aeee9129140f5",
+    "libdmgx_wb_bridge.so": "4fc1e41735b7aa079d4f7c711a4d762bbd65ba9653beef1e5d9ed94dcb07c3fd",
+    "libocgcore.so": "f9c6531967a207332e976954dafb582731c4c9e77d9a9df974f12402a9d63060",
+    "libe_sqlite3.so": "a578840c80adc0f319f05bef43f798ebe0b38bcb3e9526f925f700e16f5b1d9b",
+    "libopenal.so": "43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8",
+    "libEDOProClient.so": "decd6388490b2f3ca73df8b1097bd86b28230642ca0db88ebf4389cafc6b2b07"
+  },
+  "observed_qa_fixture_sha256": "ee775553e9f6653680364ab1d0f4a7920d86e7ca67379d104a2b8b4ac95236e7",
+  "fixture_signature": "Disposable CI key (APK v3); QA fixture NOT release",
+  "evidence_artifact_id": 17931269339,
+  "evidence_artifact_sha256": "3232f51bc8f3f151bda396f75046d3c2f385e7795b3a345f6e331ebad974811f",
+  "limits": "21 directly referenced workflow scripts/workflow independently matched exact Git blobs, not all transitive source dependencies or assets. Not a complete corresponding source or binary reproducibility/certification claim."
+}
