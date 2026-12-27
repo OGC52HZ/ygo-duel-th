@@ -83,7 +83,8 @@ def run(serial,apk,out):
     def tap(x,y,label,wait=2):
         a.shell("input","tap",str(x),str(y));time.sleep(wait);return snap(label)
     def log():return a.run("logcat","-d","-s","DMGXWindBotAot:I","EDOProWindBotIgnite:I","AndroidRuntime:E").stdout.decode("utf8","replace")
-    hand=(310,480,975,640);field=(310,335,975,470);opp=(310,120,975,305)
+    # Canonical actual hand excludes the far-right yellow deck count.
+    hand=(410,495,900,610);field=(310,335,975,470);opp=(310,120,975,305)
     try:
         a.wait_file("files/assets_copied",seconds=90)
         end=time.monotonic()+60
