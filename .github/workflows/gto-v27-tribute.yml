@@ -1,5 +1,5 @@
 name: GTO DUEL V27 native tribute summon synthetic QA (NOT release)
-# Authored synthetic normal tribute summon and actual native battle; no private input.
+# Retry: actual gold hand card visible at x621–686; exclude yellow deck counter from selection.
 on:
   push:
     branches: [v27-thai-recovery]
