@@ -36,10 +36,19 @@ def yellow_lp(img,box):
 def host_lp(img):return yellow_lp(img,(450,8,510,32))
 def opponent_lp(img):return yellow_lp(img,(810,8,870,32))
 def host_bar(img):return sum(b>140 and g>90 and r<80 and b>g for r,g,b in img.crop((330,10,627,29)).getdata())
-def ocr(img,box):
-    crop=img.crop(box);crop=crop.resize((crop.width*3,crop.height*3));buf=io.BytesIO();crop.save(buf,format="PNG")
-    r=subprocess.run(["tesseract","stdin","stdout","--psm","7"],input=buf.getvalue(),capture_output=True,check=True)
+def defeat_banner(img):
+    # Isolate actual large white glyphs from adjacent reason panel.
+    crop=img.crop((520,302,800,349))
+    mask=Image.new("L",crop.size)
+    mask.putdata([0 if min(r,g,b)>215 and max(r,g,b)-min(r,g,b)<30 else 255 for r,g,b in crop.getdata()])
+    bb=ImageOps.invert(mask).getbbox()
+    if not bb:return ""
+    mask=ImageOps.expand(mask.crop(bb),border=12,fill=255);mask=mask.resize((mask.width*3,mask.height*3))
+    buf=io.BytesIO();mask.save(buf,format="PNG")
+    r=subprocess.run(["tesseract","stdin","stdout","--psm","7","-c","tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ "],input=buf.getvalue(),capture_output=True,check=True)
     return r.stdout.decode("utf8","replace").strip()
+def banner_pixels(img):
+    return sum(min(r,g,b)>215 and max(r,g,b)-min(r,g,b)<30 for r,g,b in img.crop((520,302,800,349)).getdata())
 def run(serial,api,page,apk,out):
     a=smoke.ADB(serial,False);out.mkdir(parents=True,exist_ok=True)
     assert a.text("getprop","sys.boot_completed")=="1" and int(a.text("getprop","ro.build.version.sdk"))==api
@@ -162,16 +171,19 @@ def run(serial,api,page,apk,out):
         assert stable>=2,"Actual LP2500 room and host main phase not observed"
         a.shell("input","tap","825","320")
         # Capture actual local AI attack resolution; no injected response, result or fake opponent action.
-        end=time.monotonic()+55;defeats=[];k=0
+        end=time.monotonic()+55;defeats=[];k=0;candidate_frames=[]
+        # No OCR in capture loop: retain consecutive actual animation frames.
         while time.monotonic()<end:
             cap=snap(f"12-resolution-{k:03d}")
-            # Limit OCR to frames with visually depleted host life bar.
-            if host_bar(cap)==0:
-                hp=host_lp(cap);banner=ocr(cap,(390,282,955,382))
-                if "QA DEFEAT" in banner.upper() and hp=="0":
-                    defeats.append(k);print("Actual native defeat frame",k,repr(banner),"host LP",repr(hp))
-                    if len(defeats)>1 and defeats[-1]==defeats[-2]+1:break
+            if host_bar(cap)==0 and banner_pixels(cap)>1000:
+                candidate_frames.append((k,cap))
+                if len(candidate_frames)>=3:break
             k+=1;time.sleep(.12)
+            if len(candidate_frames)>=2 and k-candidate_frames[-1][0]>4:break
+        for k,cap in candidate_frames:
+            hp=host_lp(cap);banner=defeat_banner(cap)
+            print("Observed native outcome candidate",k,repr(banner),"host LP",repr(hp),"bar",host_bar(cap),"white pixels",banner_pixels(cap))
+            if banner=="QA DEFEAT" and hp=="0" and host_bar(cap)==0:defeats.append(k)
         assert len(defeats)>1 and defeats[-1]==defeats[-2]+1,"Native defeat banner and zero LP not observed in consecutive frames"
         print("PASS actual original native local AI duel concludes by battle damage, host LP2500 to 0; no surrender, custom test setting only")
     finally:
