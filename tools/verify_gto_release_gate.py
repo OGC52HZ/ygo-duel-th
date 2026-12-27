@@ -14,6 +14,15 @@ REQUIRED=set(REQUIRED_ANDROID)|set(REQUIRED_GAME)
 DEVICE_ENVIRONMENTS={"physical_arm64","native_arm64_emulator","translated_arm64_emulator"}
 RUNTIME_ENVIRONMENTS=DEVICE_ENVIRONMENTS|{"local_host"}
 STATIC_CASES={"thai_card_database","release_signature","no_known_blocking_defects"}
+REQUIRED_NATIVE_COMPONENTS={
+ "libEDOProClient.so","libassetcopier.so","libdmgx_ffa.so","libdmgx_wb_bridge.so",
+ "libe_sqlite3.so","libocgcore.so","libopenal.so","libwindbotaot.so"
+}
+REQUIRED_COPY_FILES={
+ "config/system.conf","config/strings.conf","config/languages/Thai/strings.conf",
+ "config/languages/Thai/cardsTH.cdb","expansions/cards.cdb","script/constant.lua",
+ "script/utility.lua","script/cards_specific_functions.lua","script/proc_normal.lua"
+}
 def require(ok,message):
  if not ok: raise ValueError(message)
 def validate_ledger(ledger,digest):
@@ -40,6 +49,29 @@ def validate_ledger(ledger,digest):
 def validate_native_abi(badging):
  lines=re.findall(r"(?m)^native-code:.*$",badging)
  require(len(lines)==1 and re.fullmatch(r"native-code:\s*'arm64-v8a'\s*",lines[0]),"APK must contain only ARM64 native code")
+def validate_native_components(archive):
+ prefix="lib/arm64-v8a/"
+ libs=[n for n in archive.namelist() if n.startswith("lib/") and n.endswith(".so")]
+ require(bool(libs) and all(n.startswith(prefix) and "/" not in n[len(prefix):] for n in libs),"non-ARM64 or misplaced native libraries")
+ for name in REQUIRED_NATIVE_COMPONENTS:
+  path=prefix+name
+  require(path in libs and archive.getinfo(path).file_size>0,"missing or empty required native component: "+name)
+def validate_resource_manifest(archive):
+ names=set(archive.namelist())
+ for name in ("assets/index.txt","assets/filelist.txt","assets/update/config/strings.conf","assets/update/config/languages/Thai/strings.conf"):
+  require(name in names and archive.getinfo(name).file_size>0,"missing or empty packaged resource anchor: "+name)
+ dirs=archive.read("assets/index.txt").decode("utf-8").splitlines()
+ rows=archive.read("assets/filelist.txt").decode("utf-8").splitlines()
+ require(len(dirs)==len(set(dirs)) and len(rows)==len(set(rows)),"duplicate AssetCopy declarations")
+ require({"config","script","expansions","config/languages/Thai"}<=set(dirs)<=set(rows),"required AssetCopy directories absent")
+ declared=set(rows)-set(dirs)
+ prefix="assets/defaults/"
+ actual={n[len(prefix):] for n in names if n.startswith(prefix) and not n.endswith("/")}
+ require(declared==actual,"AssetCopy file list and packaged defaults differ")
+ require(REQUIRED_COPY_FILES<=declared,"required startup, database, script or Thai resource missing")
+ require(all(archive.getinfo(prefix+n).file_size>0 for n in REQUIRED_COPY_FILES),"required packaged resource empty")
+ thai="config/languages/Thai/strings.conf"
+ require(archive.read(prefix+thai)==archive.read("assets/update/"+thai),"Thai menu default/update variants disagree")
 def validate_locale_variants(archive):
  cols=["id","name","desc"]+[f"str{i}" for i in range(1,17)]
  rowsets=[]
@@ -73,8 +105,8 @@ def main():
   require(not any(k in txt for k in ("android.permission.MANAGE_EXTERNAL_STORAGE","android.permission.WRITE_EXTERNAL_STORAGE","android.permission.READ_EXTERNAL_STORAGE")),"broad storage permission present")
   with zipfile.ZipFile(a.apk) as z:
    require(z.testzip() is None and len(z.namelist())==len(set(z.namelist())),"APK CRC/duplicates")
-   libs=[n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
-   require(bool(libs) and all(n.startswith("lib/arm64-v8a/") for n in libs),"non-ARM64 or missing native libraries")
+   validate_native_components(z)
+   validate_resource_manifest(z)
    validate_locale_variants(z)
   print("PASS release preflight: exact package, evidence and reviewed rights ledger. No guarantee of undiscovered bugs.")
  except (ValueError,KeyError,OSError,subprocess.CalledProcessError,zipfile.BadZipFile,sqlite3.Error) as e:
