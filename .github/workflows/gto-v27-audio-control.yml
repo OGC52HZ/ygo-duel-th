@@ -1,4 +1,5 @@
 name: GTO DUEL V27 independent audio output control (NOT release)
+# Same standalone app and API36 image; vary host audio backend and calibrate sink capture independently.
 on:
   push:
     branches: [v27-thai-recovery]
@@ -19,7 +20,7 @@ jobs:
           set -euxo pipefail
           mkdir -p qa-evidence
           sudo apt-get update -qq
-          sudo apt-get install -y python3-pil python3-numpy
+          sudo apt-get install -y python3-pil python3-numpy pulseaudio pulseaudio-utils
           test -c /dev/kvm
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -43,7 +44,25 @@ jobs:
           command -v adb
           test -f "$ANDROID_AVD_HOME/GTO_AUDIO_CONTROL.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx GTO_AUDIO_CONTROL
-          export QEMU_AUDIO_DRV=wav QEMU_AUDIO_OUT_DRV=wav QEMU_AUDIO_IN_DRV=none QEMU_WAV_PATH="$RUNNER_TEMP/control.wav"
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=gto_qa_output sink_properties=device.description=GTO_QA_Output rate=44100 channels=2 | tee qa-evidence/pulse-module.txt
+          pactl set-default-sink gto_qa_output
+          pactl list short sinks | tee qa-evidence/pulse-sinks.txt
+          # Calibrate only the disposable runner's synthetic sink monitor. No microphone or private sound.
+          /usr/bin/python3 - <<'PY'
+          import os,math,struct,wave
+          rate=44100
+          with wave.open(os.path.join(os.environ['RUNNER_TEMP'],'host-pulse.wav'),'wb') as w:
+              w.setparams((1,2,rate,0,'NONE','not compressed'))
+              w.writeframes(b''.join(struct.pack('<h',round(9000*math.sin(2*math.pi*4871*i/rate))) for i in range(rate*2)))
+          PY
+          timeout --signal=INT 6s parec --device=gto_qa_output.monitor --file-format=wav --rate=44100 --channels=2 "$RUNNER_TEMP/host-monitor.wav" &
+          hostrec=$!
+          sleep 1
+          paplay --device=gto_qa_output "$RUNNER_TEMP/host-pulse.wav"
+          wait "$hostrec" || test "$?" = 124
+          /usr/bin/python3 tools/android_gto_audio_cue_qa.py analyze "$RUNNER_TEMP/host-monitor.wav" qa-evidence/host-capture-summary.json --required framework_control | tee qa-evidence/host-capture-analysis.txt
+          export QEMU_AUDIO_DRV=pa QEMU_AUDIO_OUT_DRV=pa QEMU_AUDIO_IN_DRV=none PULSE_SINK=gto_qa_output
           "$ANDROID_HOME/emulator/emulator" -avd GTO_AUDIO_CONTROL -port 5554 -memory 4096 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > qa-evidence/emulator.log 2>&1 &
           pid=$!
           trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
@@ -63,6 +82,9 @@ jobs:
           adb -s emulator-5554 shell getconf PAGE_SIZE | tee qa-evidence/page.txt
           adb -s emulator-5554 shell dumpsys audio > qa-evidence/audio-before.txt
           adb -s emulator-5554 install --no-incremental "$RUNNER_TEMP/audio-control/control.apk"
+          timeout --signal=INT 35s parec --device=gto_qa_output.monitor --file-format=wav --rate=44100 --channels=2 "$RUNNER_TEMP/emulator-monitor.wav" &
+          recorder=$!
+          sleep 1
           adb -s emulator-5554 shell am start -W -n io.github.ogc52hz.audiocaptureqa/.MainActivity
           pass=0
           for i in $(seq 1 25); do
@@ -74,10 +96,12 @@ jobs:
           echo "framework_control_pass=$pass" | tee qa-evidence/framework-control-status.txt
           adb -s emulator-5554 shell dumpsys media.audio_flinger > qa-evidence/audio-flinger.txt || true
           adb -s emulator-5554 shell dumpsys audio > qa-evidence/audio-after.txt || true
+          pactl list short sink-inputs | tee qa-evidence/pulse-sink-inputs.txt
           adb -s emulator-5554 emu kill
           wait "$pid" || true
-          test -s "$QEMU_WAV_PATH"
-          /usr/bin/python3 tools/android_gto_audio_cue_qa.py analyze "$QEMU_WAV_PATH" qa-evidence/audio-cue-summary.json --required framework_control | tee qa-evidence/audio-analysis.txt
+          wait "$recorder" || test "$?" = 124
+          test -s "$RUNNER_TEMP/emulator-monitor.wav"
+          /usr/bin/python3 tools/android_gto_audio_cue_qa.py analyze "$RUNNER_TEMP/emulator-monitor.wav" qa-evidence/audio-cue-summary.json --required framework_control | tee qa-evidence/audio-analysis.txt
           test "$pass" = 1
       - uses: actions/upload-artifact@v4
         if: always()
