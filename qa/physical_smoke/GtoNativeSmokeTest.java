@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.SystemClock;
 import android.system.Os;
 import android.system.OsConstants;
@@ -30,7 +29,6 @@ public final class GtoNativeSmokeTest {
     private final UiDevice device=UiDevice.getInstance(instrumentation);
     private void report(String key, String value){
         Log.i(TAG,key+"="+value);
-        Bundle b=new Bundle(); b.putString(key,value);instrumentation.sendStatus(0,b);
     }
     private Bitmap screen(){
         Bitmap raw=instrumentation.getUiAutomation().takeScreenshot();
