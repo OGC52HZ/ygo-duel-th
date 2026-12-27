@@ -1,4 +1,5 @@
 name: GTO DUEL V27 1920x1080 native Test Hand viewport synthetic QA (NOT release)
+## Retry using independently observed fixed-size raw dialog and raw label coordinates.
 on:
   push:
     branches: [v27-thai-recovery]
