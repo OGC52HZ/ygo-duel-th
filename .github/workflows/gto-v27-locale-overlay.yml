@@ -1,5 +1,5 @@
 name: GTO DUEL V27 native Thai locale card overlay selector synthetic QA (NOT release)
-# QA follow-up: bounded original native language selector and card text overlay, authored synthetic records only.
+# Retry: native Thai menu visibly rendered; independently verified tight contrast-normalized OCR.
 on:
   push:
     branches: [v27-thai-recovery]
