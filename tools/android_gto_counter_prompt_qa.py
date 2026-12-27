@@ -115,7 +115,18 @@ def run(serial,apk,out):
         assert stable>=2,"Original counter puzzle board not observed"
         print("Native two host card centers",centers)
         command=tap(*centers[0],"06-command",wait=1)
-        x,y=locate_word(command,"ACTIVATE",(300,200,975,510))
+        # Actual retry frame 06 showed ACTIVATE; the large tooltip-overlapped OCR was a false negative.
+        # Relative crop from the observed card center, binarize only the button's label not the tooltip.
+        cx,cy=centers[0];box=(cx-2,cy-61,cx+61,cy-44)
+        crop=command.crop(box).convert("L");seen=[]
+        for cutoff in (70,90,115,130):
+            m=ImageOps.expand(crop.point(lambda v:0 if v<cutoff else 255),border=5,fill=255)
+            m=m.resize((m.width*5,m.height*5));b=io.BytesIO();m.save(b,format="PNG")
+            res=subprocess.run(["tesseract","stdin","stdout","--psm","7","-c","tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ"],input=b.getvalue(),capture_output=True,check=True)
+            seen.append(res.stdout.decode("utf8","replace").strip())
+        print("Native activation button OCR",seen)
+        assert seen.count("ACTIVATE")>=2,"Actual ACTIVATE not observed in tight label crop"
+        x,y=(box[0]+box[2])//2,(box[1]+box[3])//2
         tap(x,y,"07-effect-choice",wait=1)
         hint(3,"08-counter-three")
         tap(*centers[0],"09-remove-one",wait=.5);hint(2,"09-counter-two")
