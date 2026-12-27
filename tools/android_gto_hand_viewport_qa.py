@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Actual native Test Hand on a distinct 16:9 translated emulator viewport."""
+"""Actual native Test Hand at controlled 16:9 and 20:9 translated emulator viewports."""
 import argparse,io,pathlib,time,subprocess,re
 from PIL import Image,ImageOps,ImageChops
 import android_runtime_smoke as smoke
-p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--apk",type=pathlib.Path,required=True);p.add_argument("--out",type=pathlib.Path,required=True)
-a=p.parse_args();adb=smoke.ADB(a.serial,False);a.out.mkdir(parents=True,exist_ok=True)
+p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--apk",type=pathlib.Path,required=True);p.add_argument("--out",type=pathlib.Path,required=True);p.add_argument("--width",type=int,choices=(1920,2400),default=1920)
+a=p.parse_args();width=a.width;dx=(width-1920)//2;scale=width/1920
+adb=smoke.ADB(a.serial,False);a.out.mkdir(parents=True,exist_ok=True)
 assert adb.text("getprop","ro.build.version.sdk")=="36" and adb.text("getconf","PAGE_SIZE")=="16384" and "arm64-v8a" in adb.text("getprop","ro.product.cpu.abilist")
 adb.shell("settings","put","secure","immersive_mode_confirmations","confirmed");adb.install(a.apk);adb.launch()
 def snap(label):
     raw=a.out/(label+"-raw.png");raw.write_bytes(adb.run("exec-out","screencap","-p").stdout)
-    im=Image.open(raw).convert("RGB");assert im.size==(1920,1080),im.size
+    im=Image.open(raw).convert("RGB");assert im.size==(width,1080),im.size
     norm=im.resize((1024,640),Image.Resampling.NEAREST);norm.save(a.out/(label+"-canonical.png"));return norm
 def log():return adb.run("logcat","-d","-s","DMGXWindBotAot:I","EDOProWindBotIgnite:I","AndroidRuntime:E").stdout.decode("utf8","replace")
 def raw_frame(label):return Image.open(a.out/(label+"-raw.png")).convert("RGB")
@@ -57,35 +58,35 @@ try:
     assert sum(abs(r-76)<=3 and abs(g-158)<=3 and abs(b-114)<=3 for r,g,b in menu.getdata())>200000
     raw=raw_frame("01-menu")
     # ResizeWin centers the fixed-size dialog, not a stretched canonical box.
-    query=raw_ocr(raw,(785,518,1010,550))
+    query=raw_ocr(raw,(785+dx,518,1010+dx,550))
     print("Raw changelog text",query)
     if "CHANGELOG" in query:
-        no=raw_ocr(raw,(986,576,1033,600));assert "NO" in no,no
-        menu=tap(1010,587,"01b-changelog-dismissed",menu)
+        no=raw_ocr(raw,(986+dx,576,1033+dx,600));assert "NO" in no,no
+        menu=tap(1010+dx,587,"01b-changelog-dismissed",menu)
         raw=raw_frame("01b-changelog-dismissed")
-    deck_label=raw_ocr(raw,(826,593,1086,623));print("Raw deck label",deck_label)
+    deck_label=raw_ocr(raw,(826+dx,593,1086+dx,623));print("Raw deck label",deck_label)
     assert "DECK" in deck_label,deck_label
-    deck=tap(955,607,"02-deck-editor",menu,5)
+    deck=tap(955+dx,607,"02-deck-editor",menu,5)
     assert magenta(deck)>20000
     print("Native deck colored grid",magenta(deck))
     rawdeck=raw_frame("02-deck-editor")
     # Actual 1920x1080 native frame: button (384,151)-(553,219);
     # the wide blank gradient defeats OCR. Isolate only the observed label.
-    label_box=(417,175,521,194)
+    center=round(468*scale);label_box=(center-51,175,center+53,194)
     reads=[raw_ocr(rawdeck,label_box,mode) for mode in (7,8)]
     print("Observed raw Test Hand label",label_box,reads)
     assert all(re.sub(r"\s+","",r)=="QASTRING1297" for r in reads),("Native Test Hand label not observed",reads)
-    hand=tap(468,185,"03-test-hand-entry",deck,5)
+    hand=tap(center,185,"03-test-hand-entry",deck,5)
     end=time.monotonic()+60;stable=0
     while time.monotonic()<end:
         hand=snap("04-test-hand-board")
-        spans=hand_runs(hand);rawhand=raw_frame("04-test-hand-board");mine=lp_ocr(rawhand,(844,8,957,60));opp=lp_ocr(rawhand,(1518,8,1632,60))
+        spans=hand_runs(hand);rawhand=raw_frame("04-test-hand-board");mine=lp_ocr(rawhand,(round(844*scale),8,round(957*scale),60));opp=lp_ocr(rawhand,(round(1518*scale),8,round(1632*scale),60))
         stable=stable+1 if len(spans)==5 and mine.count("8000")>=2 and opp.count("8000")>=2 else 0
         if stable>=2:break
         time.sleep(1)
-    print("Actual 1920x1080 raw / canonical five-card spans",spans,"mine",mine,"opp",opp,"stable",stable)
+    print(f"Actual {width}x1080 raw / canonical five-card spans",spans,"mine",mine,"opp",opp,"stable",stable)
     assert stable>=2,"Expected five distinct authored card faces and both LP8000 not observed"
     assert adb.text("pidof",smoke.PKG)
-    print("PASS actual native Test Hand on 1920x1080 landscape translated viewport")
+    print(f"PASS actual native Test Hand on {width}x1080 landscape translated viewport")
 finally:
     (a.out/"viewport-runtime.log").write_text(log());adb.debug_snapshot("viewport-final")
