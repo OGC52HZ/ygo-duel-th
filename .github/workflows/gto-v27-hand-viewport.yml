@@ -18,6 +18,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify viewport QA dependencies before native build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          fi
+          tesseract --version
+          tesseract --list-langs | grep -qx eng
+          /usr/bin/python3 -c 'import PIL;print(PIL.__version__)' || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil)
+          /usr/bin/python3 -c 'import PIL;print(PIL.__version__)'
       - uses: actions/checkout@v4
         with:
           repository: edo9300/edopro-android
