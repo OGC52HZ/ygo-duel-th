@@ -1,5 +1,5 @@
 name: GTO DUEL V27 native 20:9 Test Hand on calibrated AVD (NOT release)
-## Real 20:9 framebuffer; phone-class density (432dp smallest width) avoids a tablet-sized test device.
+## Real 20:9 framebuffer at verified 432dp; preserve raw screenshots, calibrate native content bounds and exact deck label.
 on:
   push:
     branches: [v27-thai-recovery]
