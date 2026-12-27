@@ -1,0 +1,53 @@
+name: GTO V27 isolated libgit2 source build (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-libgit2-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: openssl-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libgit2/libgit2
+          ref: 22ebbe6b04048de51b74d4735de48503f9f3a7b6
+          path: libgit2-source
+          persist-credentials: false
+      - name: Build exact source dependencies, bounded link-only fixture
+        run: |
+          set -euo pipefail
+          mkdir -p dependency-logs
+          if [ ! -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          fi
+          export SOURCE_DATE_EPOCH="$(git -C openssl-source show -s --format=%ct HEAD)"
+          printf 'SOURCE_DATE_EPOCH=%s\n' "$SOURCE_DATE_EPOCH" | tee dependency-logs/source-date.txt
+          bash tools/build_gto_openssl_candidate.sh openssl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl" 2>&1 | tee dependency-logs/openssl-build.txt
+          bash tools/build_gto_libgit2_candidate.sh libgit2-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" "$RUNNER_TEMP/gto-libgit2" 2>&1 | tee dependency-logs/libgit2-build.txt
+      - name: Preserve only source and build evidence
+        if: always()
+        run: |
+          mkdir -p dependency-logs
+          if [ -d "$RUNNER_TEMP/gto-libgit2/evidence" ]; then
+            cp "$RUNNER_TEMP"/gto-libgit2/evidence/*.txt dependency-logs/ || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GTO-V27-libgit2-source-build-EVIDENCE-ONLY
+          path: dependency-logs/*.txt
+          retention-days: 2
+          if-no-files-found: warn
