@@ -20,12 +20,6 @@ jobs:
           ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
           path: openssl-source
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: curl/curl
-          ref: e84766b621302deca6061aa5687a24e73bfaabbe
-          path: curl-source
-          persist-credentials: false
       - name: Rebuild exact isolated source dependencies
         run: |
           set -euo pipefail
@@ -34,7 +28,9 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
           fi
           bash tools/build_gto_openssl_candidate.sh openssl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl" 2>&1 | tee dependency-logs/openssl-build.txt
-          bash tools/build_gto_curl_candidate.sh curl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" "$RUNNER_TEMP/gto-curl" 2>&1 | tee dependency-logs/curl-build.txt
+          curl -fsSL --retry 3 https://curl.se/download/curl-8.24.0.tar.xz -o "$RUNNER_TEMP/curl-8.24.0.tar.xz"
+          echo "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174  $RUNNER_TEMP/curl-8.24.0.tar.xz" | sha256sum -c -
+          bash tools/build_gto_curl_candidate.sh "$RUNNER_TEMP/curl-8.24.0.tar.xz" "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" "$RUNNER_TEMP/gto-curl" 2>&1 | tee dependency-logs/curl-build.txt
       - name: Retain only source identity and build evidence
         if: always()
         run: |
