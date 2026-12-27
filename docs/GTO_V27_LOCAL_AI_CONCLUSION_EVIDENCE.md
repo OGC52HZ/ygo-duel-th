@@ -1,0 +1,5 @@
+# Local AI conclusion, bounded Android QA
+
+27 December 2026. Actual translated ARM64 Android emulator, synthetic original QA assets only. Run [52048642297](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52048642297), job 160934153809, completed successfully. Fixture SHA-256 `4b514b0d685c78863499f13cc7f966060827170be5a75874199ec9a4265b6cf1`. The test deliberately set both LP to 2500, not the normal 8000 default. Bot had one monster on turn 2; the actual player ended the turn, then the bot attacked on turn 3. Three successive native screen frames 019–021 show host LP 0, empty LP bar, and QA DEFEAT; the bot retains 2500. Independent visual review of frame 019 agrees. Artifact 17952415006, SHA-256 `1cf3d7e17e15553d9717eb7321b0cf92bc739443fa10336d7aebab046cf5d9f0`, 1,058,005 bytes, 70 entries, ZIP CRC all passed. The prior run's OCR false negative is described in the earlier observation note.
+
+Scope: native local AI conclusion only, no physical device, online server, full private card library or final release verification.
