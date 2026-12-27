@@ -48,6 +48,12 @@ jobs:
           pactl load-module module-null-sink sink_name=gto_qa_output sink_properties=device.description=GTO_QA_Output rate=44100 channels=2 | tee qa-evidence/pulse-module.txt
           pactl set-default-sink gto_qa_output
           pactl list short sinks | tee qa-evidence/pulse-sinks.txt
+          pactl info | tee qa-evidence/pulse-host-info.txt
+          server="$(pactl info | sed -n 's/^Server String: //p')"
+          test -n "$server"
+          case "$server" in /*) server="unix:$server";; esac
+          export PULSE_SERVER="$server" QEMU_PA_SERVER="$server"
+          pactl -s "$PULSE_SERVER" info | tee qa-evidence/pulse-explicit-server.txt
           # Calibrate only the disposable runner's synthetic sink monitor. No microphone or private sound.
           /usr/bin/python3 - <<'PY'
           import os,math,struct,wave
@@ -62,7 +68,7 @@ jobs:
           paplay --device=gto_qa_output "$RUNNER_TEMP/host-pulse.wav"
           wait "$hostrec" || test "$?" = 124
           /usr/bin/python3 tools/android_gto_audio_cue_qa.py analyze "$RUNNER_TEMP/host-monitor.wav" qa-evidence/host-capture-summary.json --required framework_control | tee qa-evidence/host-capture-analysis.txt
-          export QEMU_AUDIO_DRV=pa QEMU_AUDIO_OUT_DRV=pa QEMU_AUDIO_IN_DRV=none PULSE_SINK=gto_qa_output
+          export QEMU_AUDIO_DRV=pa QEMU_AUDIO_OUT_DRV=pa QEMU_AUDIO_IN_DRV=none PULSE_SINK=gto_qa_output QEMU_PA_SINK=gto_qa_output
           "$ANDROID_HOME/emulator/emulator" -avd GTO_AUDIO_CONTROL -port 5554 -memory 4096 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > qa-evidence/emulator.log 2>&1 &
           pid=$!
           trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
