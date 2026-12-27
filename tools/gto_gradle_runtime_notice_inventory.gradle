@@ -6,8 +6,11 @@ import org.gradle.maven.MavenPomArtifact
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import java.security.MessageDigest
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import groovy.json.JsonOutput
+
+def noticeName = { String name -> (name.toLowerCase(Locale.ROOT) =~ /(^|\/)(license|notice|copying|copyright|third[-_ ]party)([^\/]*$)/).find() }
 
 def sha = { InputStream stream ->
     MessageDigest md = MessageDigest.getInstance("SHA-256")
@@ -39,8 +42,24 @@ gradle.projectsEvaluated {
                 if (file.name.endsWith(".aar") || file.name.endsWith(".jar")) {
                     new ZipFile(file).withCloseable { z ->
                         z.entries().each { e ->
-                            if (!e.directory && (e.name.toLowerCase(Locale.ROOT) =~ /(^|\/)(license|notice|copying|copyright|third[-_ ]party)([^\/]*$)/).find()) {
+                            if (!e.directory && noticeName(e.name)) {
                                 notices << [path: e.name, sha256: sha(z.getInputStream(e))]
+                            } else if (!e.directory && file.name.endsWith(".aar") && e.name.endsWith(".jar")) {
+                                new ZipInputStream(z.getInputStream(e)).withCloseable { nested ->
+                                    for (def entry=nested.nextEntry;entry!=null;entry=nested.nextEntry) {
+                                        if (!entry.directory && noticeName(entry.name)) {
+                                            MessageDigest md=MessageDigest.getInstance("SHA-256")
+                                            byte[] buf=new byte[16384];long size=0
+                                            for (int n=nested.read(buf);n!=-1;n=nested.read(buf)) {
+                                                size+=n
+                                                if (size>16777216) throw new GradleException("Unexpected large notice")
+                                                md.update(buf,0,n)
+                                            }
+                                            notices << [path:e.name+"!/"+entry.name,sha256:md.digest().encodeHex().toString()]
+                                        }
+                                        nested.closeEntry()
+                                    }
+                                }
                             }
                         }
                     }
@@ -81,7 +100,7 @@ gradle.projectsEvaluated {
             }
             def rows = components.collect { id ->
                 [coordinate: id.displayName, group: id.group, module: id.module, version: id.version,
-                 artifacts: (byId[id.displayName] ?: []).sort { it.file },
+                 artifacts: (byId[id.displayName] ?: []).unique { a -> a.file + ":" + a.sha256 }.sort { it.file },
                  pom: poms[id.displayName] ?: null]
             }
             def roots = cfg.incoming.resolutionResult.root.dependencies.findAll { it.hasProperty("selected") }
