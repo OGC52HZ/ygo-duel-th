@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Bounded original native deck type/ATK filter UI with 180 authored synthetic cards only."""
-import argparse, pathlib, time, subprocess, io, tempfile, zipfile, csv
+import argparse, pathlib, time, subprocess, io, tempfile, zipfile, csv, re
 from copy import copy
 from PIL import Image, ImageChops, ImageOps
 import android_runtime_smoke as smoke
@@ -109,9 +109,9 @@ def run(serial,apk,out):
             vals=result_masks(img)
             selected=ocr(img,(670,13,708,30)).upper()
             keyword=ocr(img,(870,80,1000,100)).upper().replace(" ","")
-            atk=ocr(img,(870,34,950,53)).strip() if attack is not None else None
+            atk=ocr(img,(871,34,949,53)).strip() if attack is not None else None
             correct=(vals==(2816,0,0,0) if expected else vals==(0,0,0,0))
-            if correct and category in selected and "QACARD008" in keyword and (attack is None or str(attack) in atk) and color_mask(img,grid,"magenta")==112640:stable+=1
+            if correct and category in selected and "QACARD008" in keyword and (attack is None or "".join(re.findall(r"\d",atk))==str(attack)) and color_mask(img,grid,"magenta")==112640:stable+=1
             else:stable=0
             if stable>=2:break
             time.sleep(1)
@@ -123,11 +123,8 @@ def run(serial,apk,out):
         x,y=locate_dropdown_label(img,word)
         print("Observed native dropdown option",word,x,y)
         tap(x,y,label+"-selected",wait=1)
-    def set_attack(value,label,clear=False):
+    def set_attack(value,label):
         tap(915,43,label+"-focus",wait=1)
-        if clear:
-            a.shell("input","keyevent","KEYCODE_MOVE_END")
-            a.shell("input","keyevent","KEYCODE_DEL","KEYCODE_DEL","KEYCODE_DEL","KEYCODE_DEL")
         a.shell("input","text",str(value))
         a.shell("input","keyevent","KEYCODE_ENTER")
         time.sleep(1)
@@ -154,8 +151,16 @@ def run(serial,apk,out):
         verify("05-monster-one",True,"MON")
         set_attack(1900,"06-atk-1900")
         verify("06-atk-1900-zero",False,"MON",1900)
-        set_attack(2000,"07-atk-2000",clear=True)
-        verify("07-atk-2000-one",True,"MON",2000)
+        # Native COMBOBOX_MAINTYPE clears ATK/DEF/Level fields on every type change.
+        select_type("SPELL","07-reset-spell")
+        verify("07-reset-spell-zero",False,"SPELL")
+        select_type("MON","07-reset-monster")
+        reset=verify("07-reset-monster-one",True,"MON")
+        reset_atk=ocr(reset,(871,34,949,53)).strip()
+        print("Native reset ATK field",repr(reset_atk))
+        assert not re.findall(r"\d",reset_atk),"Former ATK value not cleared before next controlled test"
+        set_attack(2000,"08-atk-2000")
+        verify("08-atk-2000-one",True,"MON",2000)
         assert a.text("pidof",smoke.PKG)
         print("PASS actual native deck filters: keyword constant, Spell excludes, Monster includes, ATK1900 excludes, ATK2000 includes; main deck unchanged")
     finally:
