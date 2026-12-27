@@ -1,0 +1,8 @@
+# Private reference tile QA delta and asset load scale
+A separate QA delta exact input combination preserves all 5,112 no-art delta entries and adds all 25,217 original reference PNGs (30,329 total; 54,705,143 bytes; SHA-256 578ab45b0e147f5bcedb5029ad807cfaebf9934b105d6313e05a0ad309d2b903). ZIP CRC, exact path union, exact bytes all verified. Source-only merge recipe SHA-256 84264c168f9440e89e86cb5876e0fcb41c17ec8a2650426a35649d55a76079ea. No unverified original card illustration in the new delta. Original inputs unchanged, no private assets published.
+
+Using the source packer's established overlay rules with the font fallback QA base (21df3df8ab54e90d54ef17b2a1892c7b4f9855d7658724e082ae56dcd4bf1d6a), reference delta above and reviewed Thai CDB (d6bd699c97f1d0ffe1492c2147d2652e3c68621ccfddb0f2451abc213efadfca), a path-size inventory predicts:
+- Defaults: 51,678 files, 173,263,946 uncompressed bytes; 25,217 pics (45,367,661 bytes), 20,950 script paths, 5,111 expansion paths and remaining support resources.
+- Update: 5,364 files, 67,297,252 uncompressed bytes.
+- Current inventory includes old core placeholder bytes; actual code-only native core replacement and optional FFA test fixture change exact final byte/file totals. These are data-only predictions, not an assembled APK.
+Prior scale test covered 36,000 synthetic resource paths and 258 MB; the proposed higher path count is a distinct startup/AssetCopy QA gate. No actual private APK installation or full release implied. Original geometry and reference tile artwork alternatives remain unapproved for final release; other private data/media rights and physical device gates remain outstanding.
