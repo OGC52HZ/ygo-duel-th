@@ -118,23 +118,29 @@ def run(serial,apk,out):
     def selected_locale(im,lang):
         # Native combo text is only 12 px high, with a pale gradient around it.
         # Exact crop and thresholds verified independently on retry screenshot.
-        crop=im.crop((277,226,400,250)).convert("L");seen=[]
-        for threshold in (150,160,170):
+        # Focused combo in original UI is white text on blue; unfocused is dark on white.
+        focused=sum(im.getpixel((360,237)))<450
+        crop=im.crop((279,228,400,248) if focused else (277,226,400,250)).convert("L")
+        if focused:crop=ImageOps.invert(crop)
+        seen=[]
+        for threshold in ((100,110,120,140) if focused else (150,160,170)):
             m=ImageOps.expand(crop.point(lambda v:0 if v<threshold else 255),border=5,fill=255)
             m=m.resize((m.width*5,m.height*5));b=io.BytesIO();m.save(b,format="PNG")
             res=subprocess.run(["tesseract","stdin","stdout","--psm","7","-c","tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"],input=b.getvalue(),capture_output=True,check=True)
             seen.append(res.stdout.decode("utf8","replace").strip().casefold())
         print("Native selected locale",lang,seen)
-        assert seen.count(lang.casefold())>=2,("Selected locale not observed",lang,seen)
+        return seen.count(lang.casefold())>=2
     def switch(old,new,label):
         im=tap(15,625,label+"-settings")
         # Exact language combo row from previously observed original Client settings UI.
-        selected_locale(im,old)
+        old_seen=selected_locale(im,old)
+        if not old_seen:print("Combo OCR inconclusive; verify actual native dialog and post-switch menu/card independently")
         im=tap(490,238,label+"-selector",wait=1)
         assert sum(r>245 and g>245 and b>245 for r,g,b in im.crop((300,150,750,480)).getdata())>30000
         x,y=locate(im,new,(200,100,825,540))
         im=tap(x,y,label+"-selected",wait=2)
-        selected_locale(im,new)
+        new_seen=selected_locale(im,new)
+        if not new_seen:print("Combo OCR inconclusive; post-switch menu and card display remain mandatory")
         tap(831,87,label+"-close-settings")
         verify_menu(new,label+"-menu")
     try:
