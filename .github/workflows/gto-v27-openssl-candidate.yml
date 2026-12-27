@@ -1,0 +1,44 @@
+name: GTO V27 isolated OpenSSL 3.5 candidate (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-openssl-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: openssl-source
+          persist-credentials: false
+      - name: Verify NDK and compile only isolated source candidate
+        run: |
+          set -euo pipefail
+          mkdir -p dependency-logs
+          if [ ! -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          fi
+          bash tools/build_gto_openssl_candidate.sh openssl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl" 2>&1 | tee dependency-logs/build.txt
+      - name: Retain static evidence, never native archives or binaries
+        if: always()
+        run: |
+          mkdir -p dependency-logs
+          if [ -d "$RUNNER_TEMP/gto-openssl/evidence" ]; then
+            cp "$RUNNER_TEMP"/gto-openssl/evidence/*.txt dependency-logs/ || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GTO-V27-OpenSSL-source-build-EVIDENCE-ONLY
+          path: dependency-logs/*.txt
+          retention-days: 2
+          if-no-files-found: warn
