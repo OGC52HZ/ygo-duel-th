@@ -84,7 +84,8 @@ def run(serial,apk,out):
         a.shell("input","tap",str(x),str(y));time.sleep(wait);return snap(label)
     def log():return a.run("logcat","-d","-s","DMGXWindBotAot:I","EDOProWindBotIgnite:I","AndroidRuntime:E").stdout.decode("utf8","replace")
     # Canonical actual hand excludes the far-right yellow deck count.
-    hand=(410,495,900,610);field=(310,335,975,470);opp=(310,120,975,305)
+    hand=(410,495,900,610);field=(510,350,810,440);opp=(310,120,975,305)
+    grave=(880,390,955,465);leftzone=(545,350,620,440);rightzone=(710,350,785,440)
     try:
         a.wait_file("files/assets_copied",seconds=90)
         end=time.monotonic()+60
@@ -103,7 +104,8 @@ def run(serial,apk,out):
             try:centers=counter.host_centers(im)
             except AssertionError:centers=[]
             m,_=rgbmask(im,field,"magenta");o,_=rgbmask(im,opp,"cyan")
-            ok=h>1500 and len(centers)==2 and o>300 and puzzle.opponent_lp(im)=="800"
+            gy,_=rgbmask(im,grave,"magenta")
+            ok=h>1500 and len(centers)==2 and o>300 and gy<100 and puzzle.opponent_lp(im)=="800"
             stable=stable+1 if ok else 0
             if stable>=2:break
             time.sleep(1)
@@ -121,11 +123,12 @@ def run(serial,apk,out):
             im=snap("09-summoned-field")
             gh,_=rgbmask(im,hand,"gold");gf,gcenter=rgbmask(im,field,"gold")
             mf,_=rgbmask(im,field,"magenta")
-            ok=gf>500 and gh<200 and mf>300 and mf<m*.75 and puzzle.opponent_lp(im)=="800"
+            left,_=rgbmask(im,leftzone,"magenta");right,_=rgbmask(im,rightzone,"magenta");gy,_=rgbmask(im,grave,"magenta")
+            ok=gf>500 and gh<200 and mf>300 and mf<m*.75 and left<100 and right>500 and gy>500 and puzzle.opponent_lp(im)=="800"
             stable=stable+1 if ok else 0
             if stable>=2:break
             time.sleep(1)
-        print("Native post-tribute field",gf,gcenter,"hand",gh,"remaining magenta",mf,"initial",m)
+        print("Native post-tribute field",gf,gcenter,"hand",gh,"remaining magenta",mf,"initial",m,"left/right/grave",left,right,gy)
         assert stable>=2,"Actual tribute material left field and new level-six monster not observed"
         battle=tap(665,320,"10-battle-phase")
         im=tap(*gcenter,"11-attack-command",wait=1)
