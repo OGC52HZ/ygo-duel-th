@@ -1,0 +1,65 @@
+name: GTO V27 native Linux ARM64 core original puzzle QA (NOT Android)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm64-core-puzzle.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64-core:
+    # Standard public repository free ARM64 runner; no device/emulator claim.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          path: core
+          submodules: recursive
+          persist-credentials: false
+      - name: Compile pinned original core on actual Linux ARM64 runner
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/gto-arm64"
+          test "$(uname -m)" = aarch64
+          uname -m | tee evidence/host-architecture.txt
+          g++ --version | head -1 | tee evidence/compiler.txt
+          test "$(git -C core rev-parse HEAD)" = 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          test "$(git -C core/lua/src rev-parse HEAD)" = 6e22fedb74cf0c9b6656e9fce8b7331db847c605
+          git -C core rev-parse HEAD | tee evidence/core-source.txt
+          git -C core/lua/src rev-parse HEAD | tee evidence/lua-source.txt
+          printf '%s\n' '6745f15123b4abbdc8b250baa9d11633c46e1f236b159d5fea47606f16093f01  tools/fixtures/QA_Original_OneTurn.lua' '77c7852a754b71e8b402481caafa76c61526cef00f32f7cd23470a369f1a3c37  tools/gto_puzzle_host_solve.cpp' | sha256sum -c -
+          mapfile -t core_sources < <(find core -maxdepth 1 -name '*.cpp' -type f | sort)
+          mapfile -t rng_sources < <(find core/RNG -name '*.cpp' -type f | sort)
+          mapfile -t lua_sources < <(find core/lua/src -maxdepth 1 -name '*.c' -type f | grep -Ev '/(lbitlib|lcorolib|ldblib|linit|loadlib|loslib|ltests|lua|luac|lutf8lib|onelua)\.c$' | sort)
+          test "${#lua_sources[@]}" -gt 20
+          g++ -std=c++17 -O0 -g0 -fPIC -fno-rtti -fexceptions -shared -DOCGCORE_EXPORT_FUNCTIONS -Icore/lua/src -include core/lua/luaconf-customize.h -x c++ "${core_sources[@]}" "${rng_sources[@]}" "${lua_sources[@]}" -Wl,--no-undefined -o "$RUNNER_TEMP/gto-arm64/libocgcore.so" 2>&1 | tee evidence/core-build.txt
+          readelf -h "$RUNNER_TEMP/gto-arm64/libocgcore.so" | tee evidence/core-elf.txt
+          grep -F AArch64 evidence/core-elf.txt
+      - name: Execute exact locally authored one-turn puzzle twice
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/gto-arm64"
+          g++ -std=c++17 -O0 -Icore tools/gto_puzzle_host_solve.cpp -L"$out" -locgcore -Wl,-rpath,"$out" -o "$out/one-turn"
+          readelf -h "$out/one-turn" | tee evidence/puzzle-elf.txt
+          grep -F AArch64 evidence/puzzle-elf.txt
+          timeout 30s "$out/one-turn" tools/fixtures/QA_Original_OneTurn.lua | tee evidence/puzzle-first.txt
+          timeout 30s "$out/one-turn" tools/fixtures/QA_Original_OneTurn.lua | tee evidence/puzzle-repeat.txt
+          cmp evidence/puzzle-first.txt evidence/puzzle-repeat.txt
+          grep -Fx 'PASS winner=0 turn=1 damage=800 attacks=1 choices=8 errors=0 misses=0' evidence/puzzle-first.txt
+          echo '46b9201e4ac4a5f9d56138266600b8a482e7d6f7dbc46deab5d202ab9b2c6640  evidence/puzzle-first.txt' | sha256sum -c -
+          sha256sum "$out/libocgcore.so" "$out/one-turn" evidence/puzzle-first.txt | tee evidence/identities.txt
+          echo 'PASS same original synthetic puzzle on Linux ARM64; not Android or physical-phone test'
+      - name: Preserve evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-Linux-ARM64-core-puzzle-EVIDENCE-ONLY
+          path: evidence/*.txt
+          retention-days: 2
+          if-no-files-found: warn
