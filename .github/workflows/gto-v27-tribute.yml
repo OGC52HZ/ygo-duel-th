@@ -1,5 +1,5 @@
 name: GTO DUEL V27 native tribute summon synthetic QA (NOT release)
-# Retry: actual tribute and summoned level-six monster observed; independently isolate graveyard from monster zone.
+# Retry: native tribute gate passed; verify actual isolated ATTACK label outside tooltip before tapping.
 on:
   push:
     branches: [v27-thai-recovery]
