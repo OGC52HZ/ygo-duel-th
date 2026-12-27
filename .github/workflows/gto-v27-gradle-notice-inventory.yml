@@ -1,0 +1,80 @@
+name: GTO DUEL V27 AndroidX dependency notice inventory (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-gradle-notice-inventory.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime-maven-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro-android
+          ref: 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+          path: wrapper
+          sparse-checkout: |
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+            /gradlew
+            /gradle/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Resolve public Maven packages from exact pinned wrapper declarations
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --install "platforms;android-36" || test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > wrapper/local.properties
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path('wrapper/build.gradle')
+          s=p.read_text()
+          assert s.count('implementation(files("libs/libWindbot.aar"))')==1
+          s=s.replace('implementation(files("libs/libWindbot.aar"))','// Local WindBot AAR replaced by NativeAOT in modern app; excluded from Maven inventory.')
+          old="\t\tmavenCentral()\n\t\tgoogle()"
+          assert s.count(old)==2
+          s=s.replace(old,"\t\tgoogle()\n\t\tmavenCentral()")
+          assert s.count('minSdkVersion 16')==1
+          s=s.replace('minSdkVersion 16','minSdkVersion 28')
+          assert s.count("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'")==1
+          s=s.replace("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'", "abiFilters 'arm64-v8a'")
+          p.write_text(s)
+          PY
+          git -C wrapper diff --check
+          git -C wrapper diff -- build.gradle > qa-evidence/declaration-diff.patch
+          chmod +x wrapper/gradlew
+          export GTO_NOTICE_REPORT="$GITHUB_WORKSPACE/qa-evidence/runtime-maven-notice-inventory.json"
+          (cd wrapper && ./gradlew --no-daemon -I "$GITHUB_WORKSPACE/tools/gto_gradle_runtime_notice_inventory.gradle" gtoRuntimeNoticeInventory dependencies --configuration debugRuntimeClasspath) 2>&1 | tee qa-evidence/gradle-inventory.log
+          python3 - <<'PY'
+          import json,re,pathlib
+          p=pathlib.Path('qa-evidence/runtime-maven-notice-inventory.json')
+          d=json.loads(p.read_text())
+          roots=d['direct_resolved_dependencies']
+          required=['androidx.appcompat:appcompat:', 'androidx.localbroadcastmanager:localbroadcastmanager:', 'androidx.documentfile:documentfile:']
+          assert all(any(x.startswith(r) for x in roots) for r in required), roots
+          assert len(d['components'])==d['component_count'] and d['component_count']>3
+          coords=[x['coordinate'] for x in d['components']]
+          assert len(set(coords))==len(coords)
+          assert d['components_with_artifacts']>3
+          assert all(re.fullmatch('[0-9a-f]{64}',a['sha256']) for x in d['components'] for a in x['artifacts'])
+          print('PASS bounded public Maven runtime inventory, not complete APK notice clearance')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GTO-V27-runtime-Maven-notice-inventory-EVIDENCE-ONLY
+          path: qa-evidence/
+          retention-days: 2
