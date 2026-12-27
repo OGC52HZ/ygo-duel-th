@@ -50,8 +50,6 @@ def once(s,old,new,label):
     return s.replace(old,new,1)
 def patch(root):
     path=root/"src/main/java/io.github.edo9300.edopro/AssetCopy.java"
-    helper=path.with_name("AssetProgressThrottle.java")
-    if helper.exists():raise FileExistsError(helper)
     s=path.read_text(encoding="utf8")
     s=once(s,"import java.util.Vector;","import java.util.Vector;\nimport java.util.HashSet;\nimport android.os.SystemClock;","imports")
     s=once(s,'\t\tboolean m_copy_started = false;\n\t\tString m_Foldername = "media";\n\t\tVector<String> m_foldernames;', '\t\tHashSet<String> m_foldernames;',"remove cross-thread mutable UI state")
@@ -122,7 +120,12 @@ def patch(root):
     assert 'return "Failed to copy: " + filename;' in s
     assert s.count("publishProgress(")==3
     assert "m_copy_started" not in s and "m_Foldername" not in s
-    path.write_text(s,encoding="utf8");helper.write_text(THROTTLE,encoding="utf8")
+    # Keep the helper inside the already-tracked Activity compilation unit.
+    # The first candidate build could not resolve the late-added separate Java file.
+    nested=THROTTLE.split("\n",2)[2].replace("final class AssetProgressThrottle","static final class AssetProgressThrottle",1)
+    assert "package " not in nested
+    s=once(s,"public class AssetCopy extends Activity {","public class AssetCopy extends Activity {\n"+nested,"nested progress helper")
+    path.write_text(s,encoding="utf8")
     print("PASS source-only AssetCopy progress batching and hash-set directory membership; native copy policy unchanged")
 def test():
     with tempfile.TemporaryDirectory() as t:
