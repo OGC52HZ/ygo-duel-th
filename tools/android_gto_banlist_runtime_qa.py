@@ -98,8 +98,8 @@ def run(serial,api,page,apk,out):
         end=time.monotonic()+30
         while time.monotonic()<end:
             popup=snap('08-restricted-rejection')
-            v=_ocr(popup,(300,220,724,420),6)
-            if 'QAFORBIDDENQACARD000' in v:break
+            v=_ocr(popup,(419,294,598,318),7)
+            if v=='QAFORBIDDENQACARD000':break
             time.sleep(1)
         else:raise AssertionError(('Expected exact forbidden synthetic card message not observed',v))
         assert a.text('pidof',smoke.PKG)
