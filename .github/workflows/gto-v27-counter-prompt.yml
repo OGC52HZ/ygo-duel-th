@@ -1,5 +1,5 @@
 name: GTO DUEL V27 native Thai counter prompt synthetic QA (NOT release)
-# Retry: corrected ignition fixture visibly displayed ACTIVATE; tighten OCR to the observed label crop.
+# Retry: original native victory visually verified frames 05-08; exact white-glyph OCR validated on frames 06-08.
 on:
   push:
     branches: [v27-thai-recovery]
