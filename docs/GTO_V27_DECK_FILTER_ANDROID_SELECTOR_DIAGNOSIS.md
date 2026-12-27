@@ -1,0 +1,9 @@
+# GTO V27 — Deck Editor filter selector diagnosis
+
+Run [52025846060](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52025846060), job 160860507299, head 6258b89d0c8a9954914891c7cb0e37394e110878, ended FAILURE in type filter measurement. Native build, notice verification, fixture, app startup and actual exact keyword QA CARD 008 search passed, one result mask2816, title exact. The attempted Spell control selection did not change the category (ALL remained, result still one). ATK steps were not reached.
+
+Artifact 17942628358, 610658 bytes, SHA-256 `27f2be53ba7c76bdb4a11c8b8ca78cfde4a2928ff3e50b5bee7803dbf36ba357`, independently downloaded; 46 entries CRC OK. Actual dropdown screenshot SHA-256 `f8e3257732dbb24551581797365447cb3d70aad775189d9896acdca24acffede` shows Android presents an OS-style centered selector (white panel x238..785,y192..448) rather than a small inline list. Prior OCR crop matched the underlying deck headers, tapped outside selector and dismissed it. Thus the test did not actually select Spell; no observed game filter failure. Subsequent unchanged screenshot SHA-256 `47abc75e384e7c8bb0af2995481e44f7f6ad036980f50f552abeca687b7ba53c`.
+
+Controlled correction: require bright white centered dialog, crop only its interior and OCR exact unique labels. Local independent actual screenshot regression selected estimates Spell x285 y320, Monster x280 y272 and rejected the unchanged background screenshot as a selector. Narrow selected-category OCR crop excludes combo arrow. Python compilation passed. Game bytes and authored fixture unchanged.
+
+Source fix 706b51ec9c832fb2ab0c19fe7bd3ade05add17e0 SHA-256 `4d46bb2e231d09c50026a600dded024c463aadaf504749c5af9a692aaec9441e`; workflow retry trigger d52b88ae86bd7242abeafa1d2bd0554c9ac6caf7. Actual fresh result still pending; do not report filter pass until measured. No physical device or release APK certification.
