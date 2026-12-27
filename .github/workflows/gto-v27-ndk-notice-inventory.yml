@@ -1,0 +1,60 @@
+name: GTO V27 pinned Android NDK runtime notice input inventory (metadata only)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-ndk-notice-inventory.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Confirm exact official Android NDK revision and collect metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ ! -f "$ndk/source.properties" ]; then
+            yes | "$sdk/sdkmanager" --install 'ndk;28.2.13676358' || test -f "$ndk/source.properties"
+          fi
+          mkdir -p qa-evidence
+          grep -E '^Pkg\.Revision\s*=\s*28\.2\.13676358\s*$' "$ndk/source.properties"
+          cp "$ndk/source.properties" qa-evidence/ndk-source-properties.txt
+          llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
+          "$llvm/bin/clang++" --version | tee qa-evidence/compiler.txt
+          cat > "$RUNNER_TEMP/ndk-metadata-only.cpp" <<'CPP'
+          int main() { return 0; }
+          CPP
+          "$llvm/bin/clang++" --target=aarch64-linux-android28 -static-libstdc++ -### "$RUNNER_TEMP/ndk-metadata-only.cpp" 2> qa-evidence/arm64-static-driver-plan.txt
+          python3 - "$ndk" <<'PY'
+          import pathlib,sys,hashlib,json,re
+          root=pathlib.Path(sys.argv[1])
+          records=[]
+          for p in sorted(root.rglob("*")):
+              if not p.is_file():continue
+              n=p.name;relative=p.relative_to(root).as_posix()
+              notice=bool(re.match(r"^(NOTICE|LICENSE|COPYING)(\..*)?$",n,re.I))
+              arm64_runtime=(
+                ("aarch64-linux-android/" in relative and n in ("libc++_static.a","libc++abi.a","libunwind.a","libc++_shared.so","libz.a"))
+                or n=="libclang_rt.builtins-aarch64-android.a")
+              if not notice and not arm64_runtime:continue
+              with p.open("rb") as f:sha=hashlib.file_digest(f,"sha256").hexdigest()
+              records.append({"path":relative,"bytes":p.stat().st_size,"sha256":sha,"type":"notice_input" if notice else "arm64_runtime_candidate"})
+          notices=[e for e in records if e["type"]=="notice_input"]
+          libs=[e for e in records if e["type"]=="arm64_runtime_candidate"]
+          assert notices and any(e["path"].endswith("/libc++_static.a") for e in libs)
+          assert any(e["path"].endswith("/libclang_rt.builtins-aarch64-android.a") for e in libs)
+          out={"status":"toolchain-metadata-only-not-final-link-or-rights-approval","ndk_revision":"28.2.13676358","notice_count":len(notices),"runtime_path_count":len(libs),"entries":records}
+          pathlib.Path("qa-evidence/ndk-input-index.json").write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
+          print("PASS NDK exact installed revision",out["ndk_revision"],"notice input count",len(notices),"runtime candidate path count",len(libs))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GTO-V27-NDK-NOTICE-METADATA-ONLY
+          path: qa-evidence/
+          retention-days: 2
+          if-no-files-found: warn
