@@ -1,0 +1,77 @@
+name: GTO V27 20x9 emulator framebuffer preflight (no app)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-wide-display-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  framebuffer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Configure standard free official AVD and verify exact framebuffer
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-36;google_apis_ps16k;x86_64"
+          yes | "$sdk/sdkmanager" --install "emulator" "$image" || test -f "$ANDROID_HOME/system-images/android-36/google_apis_ps16k/x86_64/system.img"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/wide-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name GTO_WIDE_QA --package "$image" --path "$ANDROID_AVD_HOME/GTO_WIDE_QA.avd"
+          python - "$ANDROID_AVD_HOME/GTO_WIDE_QA.avd/config.ini" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          edits={"hw.lcd.width":"1080","hw.lcd.height":"2400","hw.lcd.density":"160","skin.name":"1080x2400","skin.path":"_no_skin"}
+          lines=[line for line in p.read_text().splitlines() if line.partition("=")[0].strip() not in edits]
+          p.write_text("\n".join(lines+[f"{k}={v}" for k,v in edits.items()])+"\n")
+          print(edits)
+          PY
+          grep -E '^(hw.lcd.(width|height|density)|skin.(name|path))=' "$ANDROID_AVD_HOME/GTO_WIDE_QA.avd/config.ini" | tee qa-evidence/settings.txt
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -help-skin > qa-evidence/emulator-help-skin.txt 2>&1 || true
+          "$ANDROID_HOME/emulator/emulator" -avd GTO_WIDE_QA -skin 1080x2400 -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/wide-emulator.log" 2>&1 &
+          pid=$!
+          trap 'grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/wide-emulator.log" | tail -40 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size | tee qa-evidence/size.txt
+          adb -s emulator-5554 shell wm density | tee qa-evidence/density.txt
+          adb -s emulator-5554 shell getprop ro.build.version.sdk | tee qa-evidence/api.txt
+          adb -s emulator-5554 shell getprop ro.product.cpu.abilist | tee qa-evidence/abi.txt
+          adb -s emulator-5554 shell getconf PAGE_SIZE | tee qa-evidence/page-size.txt
+          adb -s emulator-5554 exec-out screencap -p > qa-evidence/framebuffer.png
+          python - <<'PY'
+          import struct,pathlib
+          data=pathlib.Path("qa-evidence/framebuffer.png").read_bytes()
+          assert data[:8]==bytes([137,80,78,71,13,10,26,10])
+          w,h=struct.unpack(">II",data[16:24])
+          print("Actual unmodified screenshot dimensions:",w,h)
+          assert sorted((w,h))==[1080,2400],(w,h)
+          assert pathlib.Path("qa-evidence/api.txt").read_text().strip()=="36"
+          assert pathlib.Path("qa-evidence/page-size.txt").read_text().strip()=="16384"
+          assert "arm64-v8a" in pathlib.Path("qa-evidence/abi.txt").read_text()
+          print("PASS actual 20:9 AVD framebuffer, no APK installed")
+          PY
+      - name: Preserve framebuffer preflight evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-WIDE-FRAMEBUFFER-PREFLIGHT
+          path: qa-evidence/
+          retention-days: 2
+          if-no-files-found: warn
