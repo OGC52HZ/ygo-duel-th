@@ -27,17 +27,22 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-36;google_apis_ps16k;x86_64"
-          yes | "$sdk/sdkmanager" --install "emulator" "platforms;android-36" "build-tools;36.0.0" "$image" || test -f "$ANDROID_HOME/system-images/android-36/google_apis_ps16k/x86_64/system.img"
+          yes | "$sdk/sdkmanager" --install "emulator" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "$image" || test -f "$ANDROID_HOME/system-images/android-36/google_apis_ps16k/x86_64/system.img"
+          test -x "$ANDROID_HOME/platform-tools/adb"
           echo no | "$sdk/avdmanager" create avd -n GTO_AUDIO_CONTROL -k "$image" --force
           keytool -genkeypair -alias synthetic -keyalg RSA -keysize 2048 -validity 100 -keystore "$RUNNER_TEMP/synthetic.jks" -storepass synthetic-test-only -keypass synthetic-test-only -dname 'CN=GTO synthetic QA'
           bash qa/audio_capture_control/build.sh "$RUNNER_TEMP/audio-control" "$RUNNER_TEMP/synthetic.jks" | tee qa-evidence/control-build.txt
       - name: Observe framework stream and captured PCM independently of GTO
         run: |
           set -euxo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          command -v adb
           export QEMU_AUDIO_DRV=wav QEMU_AUDIO_OUT_DRV=wav QEMU_AUDIO_IN_DRV=none QEMU_WAV_PATH="$RUNNER_TEMP/control.wav"
           "$ANDROID_HOME/emulator/emulator" -avd GTO_AUDIO_CONTROL -port 5554 -memory 4096 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > qa-evidence/emulator.log 2>&1 &
           pid=$!
           trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$pid"
           timeout 240 adb -s emulator-5554 wait-for-device
           ready=0
           for i in $(seq 1 120); do
