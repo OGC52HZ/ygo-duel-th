@@ -66,6 +66,14 @@ def ocr(im,box,psm=7):
 
 def command(im,center,word):
     x,y=center;box=(max(0,x-23),max(0,y-88),min(1024,x+85),max(1,y-16))
+    if word=="ATTACK":
+        # The card tooltip overlaps the left side of the general command strip.
+        # Actual 1024x640 frame shows the isolated native ATTACK button here.
+        exact=(x-17,y-40,x+78,y-20)
+        reads=[ocr(im,exact,mode).upper() for mode in (7,8,6)]
+        if sum(word in re.findall(r"[A-Z]+",r) for r in reads)>=2:
+            print("Observed isolated ATTACK button",exact,reads)
+            return (exact[0]+exact[2])//2,(exact[1]+exact[3])//2
     try:return counter.locate_word(im,word,box)
     except AssertionError:
         # Command strip contains one or two short labels. Exact independent OCR before tap.
