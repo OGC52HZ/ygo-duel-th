@@ -42,14 +42,16 @@ def ocr(img,box):
 
 def locate_dropdown_label(img,word):
     # Crop only visible native combo list. Scale without changing source pixels.
-    x0,y0,x1,y1=665,27,750,160
-    crop=img.crop((x0,y0,x1,y1));crop=crop.resize((crop.width*5,crop.height*5))
+    x0,y0,x1,y1=240,194,780,445
+    # Android presents a centered system selection dialog, not an inline native list.
+    assert sum(r>245 and g>245 and b>245 for r,g,b in img.crop((350,200,750,440)).getdata())>90000,"Centered Android selector not observed"
+    crop=img.crop((x0,y0,x1,y1));crop=crop.resize((crop.width*3,crop.height*3))
     b=io.BytesIO();crop.save(b,format="PNG")
     q=subprocess.run(["tesseract","stdin","stdout","--psm","6","tsv"],input=b.getvalue(),capture_output=True,check=True)
     matches=[]
     for row in csv.DictReader(io.StringIO(q.stdout.decode("utf8","replace")),delimiter="\t"):
         if row.get("text","").strip().upper()==word:
-            matches.append((x0+(int(row["left"])+int(row["width"])//2)//5,y0+(int(row["top"])+int(row["height"])//2)//5))
+            matches.append((x0+(int(row["left"])+int(row["width"])//2)//3,y0+(int(row["top"])+int(row["height"])//2)//3))
     assert len(matches)==1,("Native dropdown option not uniquely observed",word,matches)
     return matches[0]
 
@@ -105,7 +107,7 @@ def run(serial,apk,out):
         while time.monotonic()<end:
             img=snap(label)
             vals=result_masks(img)
-            selected=ocr(img,(669,13,727,31)).upper()
+            selected=ocr(img,(670,13,708,30)).upper()
             keyword=ocr(img,(870,80,1000,100)).upper().replace(" ","")
             atk=ocr(img,(870,34,950,53)).strip() if attack is not None else None
             correct=(vals==(2816,0,0,0) if expected else vals==(0,0,0,0))
