@@ -1,4 +1,5 @@
 name: GTO DUEL V27 AndroidX dependency notice inventory (NOT release)
+# Repeat inventory with direct and nested AAR jar notice identities; deduplicate exact artifacts.
 on:
   push:
     branches: [v27-thai-recovery]
@@ -69,6 +70,7 @@ jobs:
           coords=[x['coordinate'] for x in d['components']]
           assert len(set(coords))==len(coords)
           assert d['components_with_artifacts']>3
+          assert all(len({(a['file'],a['sha256']) for a in x['artifacts']})==len(x['artifacts']) for x in d['components'])
           assert all(re.fullmatch('[0-9a-f]{64}',a['sha256']) for x in d['components'] for a in x['artifacts'])
           print('PASS bounded public Maven runtime inventory, not complete APK notice clearance')
           PY
