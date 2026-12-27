@@ -2,14 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Isolated source compile/link QA only; no app wiring, network operation or binary output distribution.
 set -euo pipefail
-src="$(realpath "$1")"
+archive="$(realpath "$1")"
 sdk="$2"
 openssl="$(realpath "$3")"
 out="$(realpath -m "$4")"
 ndk="$sdk/ndk/28.2.13676358"
 llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 sysroot="$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-[[ "$(git -C "$src" rev-parse HEAD)" == "e84766b621302deca6061aa5687a24e73bfaabbe" ]]
+# Official release tarball, verified locally using the release signature and author fingerprint.
+echo "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174  $archive" | sha256sum -c -
+mkdir -p "$out/source"
+tar -xJf "$archive" -C "$out/source"
+src="$out/source/curl-8.24.0"
+grep -Eq '^#define LIBCURL_VERSION[[:space:]]+"8\.24\.0"' "$src/include/curl/curlver.h"
 test -x "$llvm/aarch64-linux-android28-clang"
 test -f "$openssl/lib/libssl.a"
 test -f "$openssl/lib/libcrypto.a"
@@ -36,7 +41,7 @@ grep -Eq '^#define LIBCURL_VERSION[[:space:]]+"8\.24\.0"' "$out/prefix/include/c
 grep -E '^(CURL_USE_OPENSSL|OPENSSL_SSL_LIBRARY|OPENSSL_CRYPTO_LIBRARY|CURL_ZLIB|ZLIB_LIBRARY|CURL_USE_LIBSSH2|USE_NGHTTP2|CURL_USE_LIBPSL):' "$out/build/CMakeCache.txt" | tee "$out/evidence/configure-options.txt"
 grep -F "OPENSSL_SSL_LIBRARY:FILEPATH=$openssl/lib/libssl.a" "$out/build/CMakeCache.txt" || grep -F "OPENSSL_SSL_LIBRARY:UNINITIALIZED=$openssl/lib/libssl.a" "$out/build/CMakeCache.txt"
 grep -Eq '^CURL_USE_OPENSSL:BOOL=ON' "$out/build/CMakeCache.txt"
-sha256sum "$src/COPYING" "$lib" "$openssl/lib/libssl.a" "$openssl/lib/libcrypto.a" | tee "$out/evidence/identities.txt"
+sha256sum "$archive" "$src/COPYING" "$lib" "$openssl/lib/libssl.a" "$openssl/lib/libcrypto.a" | tee "$out/evidence/identities.txt"
 "$llvm/llvm-readelf" -h "$lib" > "$out/evidence/libcurl-headers.txt"
 python3 - "$out/evidence/libcurl-headers.txt" <<'PY'
 import pathlib,re,sys
