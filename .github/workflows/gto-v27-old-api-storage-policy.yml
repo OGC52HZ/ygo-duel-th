@@ -1,0 +1,135 @@
+name: GTO DUEL V27 Android 9 10 13 app-owned storage policy (isolated QA)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-old-api-storage-policy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        api: [28, 29, 33]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare standard installed Android tools and exact emulator image
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          img="$ANDROID_HOME/system-images/android-${{ matrix.api }}/google_apis/x86_64/system.img"
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ] || [ ! -x "$bt/apksigner" ] || [ ! -x "$bt/d8" ]; then
+            "$sdk/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" </dev/null
+          fi
+          if [ ! -f "$img" ] || [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then
+            "$sdk/sdkmanager" --install "emulator" "$image" </dev/null
+          fi
+          test -f "$img"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/gto-policy-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$sdk/avdmanager" create avd --force --name GTO_POLICY --package "$image" --path "$ANDROID_AVD_HOME/GTO_POLICY.avd"
+      - name: Compile exact recovery policy and isolated framework instrumentation
+        run: |
+          set -euo pipefail
+          mkdir -p qa-evidence "$RUNNER_TEMP/gto-policy"/{src,classes,dex}
+          work="$RUNNER_TEMP/gto-policy"
+          python3 - "$work/src" <<'PY' | tee qa-evidence/source.txt
+          import sys,pathlib,hashlib
+          sys.path.insert(0, "tools")
+          import patch_asset_repair as p
+          d=pathlib.Path(sys.argv[1])
+          (d/"AssetCopyPolicy.java").write_text(p.POLICY, encoding="utf-8")
+          test=p.TEST.replace("(host Java, not Android)", "(isolated Android policy fixture)")
+          assert test != p.TEST
+          (d/"AssetCopyPolicyTest.java").write_text(test, encoding="utf-8")
+          print("Exact unmodified recovery policy SHA256",hashlib.sha256(p.POLICY.encode()).hexdigest())
+          print("Only existing host test output label changed; same 87 assertion logic")
+          PY
+          cp qa/old_api_storage/StoragePolicyProbe.java "$work/src/"
+          cat > "$work/AndroidManifest.xml" <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.ogc52hz.gtoassetpolicyqa" android:versionCode="1" android:versionName="1">
+            <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+            <application android:debuggable="true" android:label="GTO isolated storage policy QA"/>
+            <instrumentation android:name="io.github.edo9300.edopro.StoragePolicyProbe" android:targetPackage="io.github.ogc52hz.gtoassetpolicyqa" android:functionalTest="true"/>
+          </manifest>
+          XML
+          platform="$ANDROID_HOME/platforms/android-36/android.jar"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          javac -source 8 -target 8 -cp "$platform" -d "$work/classes" "$work/src/"*.java
+          jar cf "$work/classes.jar" -C "$work/classes" .
+          "$bt/d8" --lib "$platform" --min-api 28 --output "$work/dex" "$work/classes.jar"
+          "$bt/aapt" package -f -M "$work/AndroidManifest.xml" -I "$platform" -F "$work/raw.apk"
+          python3 - "$work/raw.apk" "$work/dex/classes.dex" <<'PY'
+          import pathlib,sys,zipfile
+          with zipfile.ZipFile(sys.argv[1],"a") as z:
+              z.writestr("classes.dex",pathlib.Path(sys.argv[2]).read_bytes(),compress_type=zipfile.ZIP_STORED)
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert not any(n.startswith("lib/") for n in z.namelist())
+          PY
+          "$bt/zipalign" -f 4 "$work/raw.apk" "$work/aligned.apk"
+          keytool -genkeypair -keyalg RSA -keysize 2048 -validity 7 -alias qa -keystore "$work/qa.jks" -storepass synthetic-test-only -keypass synthetic-test-only -dname 'CN=Disposable storage policy QA' >/dev/null
+          "$bt/apksigner" sign --ks "$work/qa.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out "$work/policy.apk" "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose "$work/policy.apk" | tee qa-evidence/signature.txt
+          "$bt/aapt" dump badging "$work/policy.apk" | tee qa-evidence/badging.txt
+          "$bt/aapt" dump permissions "$work/policy.apk" | tee qa-evidence/permissions.txt
+          ! grep -E 'android.permission.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' qa-evidence/permissions.txt
+          sha256sum "$work/policy.apk" > qa-evidence/apk-sha.txt
+      - name: Execute actual Android framework policy and app-owned path tests
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          work="$RUNNER_TEMP/gto-policy"
+          "$ANDROID_HOME/emulator/emulator" -avd GTO_POLICY -port 5554 -memory 3072 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/gto-policy-emulator.log" 2>&1 &
+          emu_pid=$!
+          trap 'grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/gto-policy-emulator.log" | tail -30 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
+          sleep 5
+          kill -0 "$emu_pid"
+          timeout 240 adb -s emulator-5554 wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          api="$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')"
+          test "$api" = "${{ matrix.api }}"
+          {
+            echo "API=$api"
+            adb -s emulator-5554 shell getprop ro.product.cpu.abilist
+            adb -s emulator-5554 shell getprop ro.build.fingerprint
+            echo 'x86_64 emulator Java-only framework policy fixture, NOT ARM64 game test'
+          } | tee qa-evidence/boot.txt
+          adb -s emulator-5554 install "$work/policy.apk" | tee qa-evidence/install.txt
+          grep -Fx Success qa-evidence/install.txt
+          timeout 120 adb -s emulator-5554 shell am instrument -w -r -e expect_api "$api" io.github.ogc52hz.gtoassetpolicyqa/io.github.edo9300.edopro.StoragePolicyProbe | tr -d '\r' | tee qa-evidence/instrumentation.txt
+          grep -Fx 'INSTRUMENTATION_RESULT: status=PASS' qa-evidence/instrumentation.txt
+          grep -Fx "INSTRUMENTATION_RESULT: api=$api" qa-evidence/instrumentation.txt
+          grep -Fx 'INSTRUMENTATION_RESULT: external_assertions=87' qa-evidence/instrumentation.txt
+          grep -Fx 'INSTRUMENTATION_RESULT: internal_assertions=87' qa-evidence/instrumentation.txt
+          grep -Fx 'INSTRUMENTATION_CODE: -1' qa-evidence/instrumentation.txt
+      - name: Preserve test evidence only (not QA APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-OLD-API-${{ matrix.api }}-STORAGE-POLICY-EVIDENCE
+          path: qa-evidence/
+          retention-days: 2
+          if-no-files-found: warn
