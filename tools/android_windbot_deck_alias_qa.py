@@ -138,7 +138,10 @@ def run(serial,api,page,apk,out):
         assert _ocr(bot,deck_rect)=="QAALIAS",("Unexpected selected stock deck",_ocr(bot,deck_rect))
         assert _ocr(bot,engine_rect)=="QAALIAS",("Unexpected initial engine",_ocr(bot,engine_rect))
         opened=tap(945,357,"05b-engine-dropdown",bot,minimum=100)
-        ex,ey=_dropdown_row(opened,(750,345,960,500),"QAENGINE")
+        # Android presents this native combo as a centered framework modal.
+        # Independently observed 1024x640 frame from run 52139977963:
+        # white modal x238..785/y264..375, two actual labeled rows.
+        ex,ey=_dropdown_row(opened,(245,270,780,370),"QAENGINE")
         bot=tap(ex,ey,"05c-cross-engine-selected",opened,minimum=100)
         assert _ocr(bot,deck_rect)=="QAALIAS" and _ocr(bot,engine_rect)=="QAENGINE", "Actual cross-engine selection not verified"
         print("PASS actual original UI selected QA ALIAS stock deck with QA ENGINE")
