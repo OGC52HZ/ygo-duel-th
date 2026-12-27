@@ -71,3 +71,22 @@ Private R13 source/build recipe: [windbot-aot-migration.md](windbot-aot-migratio
 
 ### 2026-12-26 Android Irrlicht and SQLite source runtime milestones
 Both corresponding-source candidates now have actual separate translated Android16 16KiB evidence: Irrlicht compiled all 329 expected original archive members and PNG/JPEG original loader pixel checks passed; SQLite exact public-domain amalgamation compiled and 25,217 generated EDOPro-shaped rows tested in app-private file and memory, integrity and readonly passed. See [Irrlicht](V27_IRRLICHT_PROVENANCE.md) and [SQLite](V27_SQLITE_SOURCE_QA.md) actual hashes and source-build patches. Remaining work is actual complete client compile/link/runtime with matching toolchain, old network/other native dependencies, historical version security, notices and all asset/physical gates. Do not distribute new binaries while release hold remains.
+
+### 2026-12-27 actual current client dependency linkage cross-check
+Independent comparison of two later build-evidence archives (see [artifact details and SHA-256](GTO_V27_TRIBUTE_INITIAL_QA_EVIDENCE.md)) confirmed that their exact client dynamic section reports, source-replacement wiring reports, font/event reports and native structural reports match byte for byte. Actual client DT_NEEDED includes **libopenal.so** as a separate shared library, SHA-256 43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8, and libocgcore.so. OpenAL's own dynamic report lists platform libOpenSLES, libdl, liblog, libm and libc. This supersedes the original legacy static-OpenAL description for this **candidate** only; retain the corresponding library source and build changes, notices and applicable replacement rights. No final distribution or legal compliance inferred. The actual wiring logs also match the verified source-built archive identities below (SHA-256):
+
+| Current candidate archive | SHA-256 |
+|---|---|
+| sfAudio | e92827abef534ad9abd8310da4ec7421392068d2d8a5fc6a6f927dbb51aa07c9 |
+| fmt | 0f7994241e4d109d29ebffc397df0103317f99258b6ecde88162739630c0000a |
+| Ogg | ea5644b457a19c20d45e396ebc346ca634b9fd94992dc31b5b53e6f620ab8925 |
+| Vorbis | 7ead94bc949b30475cca8e2668284db135db0732349a740eb56577b67cb65854 |
+| Vorbisfile | a7aebdb4fcf14bbcc92992b2aef07fbd0f4b423267bdef31b336d477b87acc87 |
+| FLAC | 5662b76c1141577f4502b65a4371f5a35c241ff705e3508194639feeb84b472e |
+| Irrlicht | fc3e58945cc5e35e0c4ac8535d2028918a4fdb76a7b405349d8c9470b364b37f |
+| SQLite | 3fcbac43e4544642cc5026cd559eefdcdfd6227a0fc799ed2462d54767cf406c |
+| FreeType | 0b024d61f2ed8ca0f2f72c7057bde8eceb6d17eb8a6aa79797750d501297ae48 |
+| libevent core | 66c90e0e522e20326f0b91dcdb72453e8a8d51d1327ec5685a4dccaaf931d0a4 |
+| libevent pthreads | d774d7b0c535210ad9570377c48f834f8521007685c782995139a91c2546c8fb |
+
+These are build-log identities, not independently downloaded archive binaries. This corrects the status of the initial historical archive table: the above candidate groups have been wired and compiled in a reproducible source replacement, but final APK notice contents, contractual permissions, NDK/transitive obligations, actual network-stack corresponding sources and full runtime/physical gates remain unresolved. The separate transport library build candidates do not automatically replace the currently wired library versions.
