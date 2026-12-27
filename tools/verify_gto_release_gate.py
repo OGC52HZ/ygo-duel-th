@@ -11,6 +11,9 @@ REQUIRED_GAME=(
  "single_apk_offline_resources","physical_arm64_install_and_play","release_signature","no_known_blocking_defects"
 )
 REQUIRED=set(REQUIRED_ANDROID)|set(REQUIRED_GAME)
+DEVICE_ENVIRONMENTS={"physical_arm64","native_arm64_emulator","translated_arm64_emulator"}
+RUNTIME_ENVIRONMENTS=DEVICE_ENVIRONMENTS|{"local_host"}
+STATIC_CASES={"thai_card_database","release_signature","no_known_blocking_defects"}
 def require(ok,message):
  if not ok: raise ValueError(message)
 def validate_ledger(ledger,digest):
@@ -24,14 +27,34 @@ def validate_ledger(ledger,digest):
   require(isinstance(record,dict) and record.get("result")=="pass" and record.get("apk_sha256")==digest,key+" not confirmed on exact package")
   require(isinstance(record.get("evidence_ref"),str) and record["evidence_ref"].strip(),key+" missing evidence")
   kind=record.get("environment")
-  require(kind in {"physical_arm64","native_arm64_emulator","translated_arm64_emulator","reviewed_static","local_host"},"unrecognized evidence environment")
+  require(kind in RUNTIME_ENVIRONMENTS|{"reviewed_static"},"unrecognized evidence environment")
   if key in REQUIRED_ANDROID:
-   require(kind in {"physical_arm64","native_arm64_emulator","translated_arm64_emulator"} and record.get("api")==int(key.rsplit("_",1)[1]),key+" Android runtime evidence absent")
+   require(kind in DEVICE_ENVIRONMENTS and record.get("api")==int(key.rsplit("_",1)[1]),key+" Android runtime evidence absent")
   elif key=="physical_arm64_install_and_play":
    require(kind=="physical_arm64","physical installation/gameplay unverified")
-  elif key not in {"thai_card_database","native_core_api","card_effect_registration","real_effect_gameplay","release_signature","no_known_blocking_defects"}:
-   require(kind in {"physical_arm64","native_arm64_emulator","translated_arm64_emulator"},key+" device behavior not verified")
+  elif key in {"native_core_api","card_effect_registration"}:
+   require(kind in RUNTIME_ENVIRONMENTS,key+" actual runtime evidence absent")
+  elif key not in STATIC_CASES:
+   require(kind in DEVICE_ENVIRONMENTS,key+" device behavior not verified")
  return True
+def validate_native_abi(badging):
+ lines=re.findall(r"(?m)^native-code:.*$",badging)
+ require(len(lines)==1 and re.fullmatch(r"native-code:\s*'arm64-v8a'\s*",lines[0]),"APK must contain only ARM64 native code")
+def validate_locale_variants(archive):
+ cols=["id","name","desc"]+[f"str{i}" for i in range(1,17)]
+ rowsets=[]
+ for variant in ("defaults","update"):
+  name=f"assets/{variant}/config/languages/Thai/cardsTH.cdb"
+  require(name in archive.namelist(),"missing Thai DB variant")
+  with sqlite3.connect(":memory:") as db:
+   db.deserialize(archive.read(name))
+   require(db.execute("pragma integrity_check").fetchone()==("ok",),"Thai DB invalid")
+   rows=db.execute("SELECT "+",".join(cols)+" FROM texts ORDER BY id").fetchall()
+   require(len(rows)==25217,"Thai DB count mismatch")
+   require(len({r[0] for r in rows})==25217 and all(isinstance(r[0],int) and r[0]>0 for r in rows),"Thai DB duplicate or invalid card ID")
+   require(all(isinstance(r[1],str) and r[1].strip() for r in rows),"Thai DB missing English-name slot")
+   rowsets.append(rows)
+ require(rowsets[0]==rowsets[1],"Thai DB variants disagree on card IDs, names or effects/prompts")
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument("apk",type=pathlib.Path);p.add_argument("rights",type=pathlib.Path);p.add_argument("tests",type=pathlib.Path);p.add_argument("--aapt",required=True);p.add_argument("--apksigner",required=True);a=p.parse_args()
  try:
@@ -45,18 +68,14 @@ def main():
   txt=subprocess.check_output([a.aapt,"dump","badging",str(a.apk)],text=True)
   require("application-label:'GTO DUEL'" in txt and "package: name='io.github.ogc52hz.dmgxduel'" in txt,"GTO package/display mismatch")
   require("sdkVersion:'28'" in txt and "targetSdkVersion:'36'" in txt,"Android SDK mismatch")
-  require("native-code: 'arm64-v8a'" in txt,"not ARM64")
+  validate_native_abi(txt)
   require("application-debuggable" not in txt,"debuggable package cannot be final release")
   require(not any(k in txt for k in ("android.permission.MANAGE_EXTERNAL_STORAGE","android.permission.WRITE_EXTERNAL_STORAGE","android.permission.READ_EXTERNAL_STORAGE")),"broad storage permission present")
   with zipfile.ZipFile(a.apk) as z:
    require(z.testzip() is None and len(z.namelist())==len(set(z.namelist())),"APK CRC/duplicates")
-   for v in ("defaults","update"):
-    n=f"assets/{v}/config/languages/Thai/cardsTH.cdb"
-    require(n in z.namelist(),"missing Thai DB variant")
-    with sqlite3.connect(":memory:") as db:
-     db.deserialize(z.read(n))
-     require(db.execute("pragma integrity_check").fetchone()==("ok",),"Thai DB invalid")
-     require(db.execute("select count(*) from texts").fetchone()[0]==25217,"Thai DB count mismatch")
+   libs=[n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
+   require(bool(libs) and all(n.startswith("lib/arm64-v8a/") for n in libs),"non-ARM64 or missing native libraries")
+   validate_locale_variants(z)
   print("PASS release preflight: exact package, evidence and reviewed rights ledger. No guarantee of undiscovered bugs.")
  except (ValueError,KeyError,OSError,subprocess.CalledProcessError,zipfile.BadZipFile,sqlite3.Error) as e:
   raise SystemExit("HOLD RELEASE: "+str(e))
