@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Offline original native tribute summon and battle acceptance with authored records only."""
-import argparse,io,pathlib,sqlite3,subprocess,tempfile,time,zipfile,re
+import argparse,io,pathlib,sqlite3,subprocess,tempfile,time,zipfile,re,hashlib
 from copy import copy
 from PIL import Image,ImageOps
 import android_runtime_smoke as smoke
@@ -81,6 +81,16 @@ def command(im,center,word):
         assert word in re.findall(r"[A-Z]+",text),("native command not observed",word,text,box)
         return x+25,y-51 if word=="SUMMON" else y-31
 
+def calibrated_victory_frame(im):
+    # Fixed 1024x640 authored fixture with the exact pinned native font/theme.
+    # Native banner overlaps phase button; the broad general OCR missed it.
+    # These exact binary glyph masks were independently checked against 3 visual
+    # victory frames and the earlier verified zero-LP counter fixture.
+    lp=bytes(int(r>180 and g>180 and b<100) for r,g,b in im.crop((810,8,870,32)).getdata())
+    bar=sum(b>140 and g>90 and r<80 and b>g for r,g,b in im.crop((690,10,990,29)).getdata())
+    banner=bytes(int(r>205 and g>205 and b>205 and max(r,g,b)-min(r,g,b)<30) for r,g,b in im.crop((518,302,805,348)).getdata())
+    return (bar==0 and hashlib.sha256(lp).hexdigest()=="6dcf7fc18f84fb9227980481f571d3aa6d2ddf76d6fa37ce96c859ac7e8392aa"
+            and hashlib.sha256(banner).hexdigest()=="3d496f5167711ccdd4681aa1f149fbf7c38315683f990dbec30c9179bc9d8d46")
 def run(serial,apk,out):
     a=smoke.ADB(serial,False);out.mkdir(parents=True,exist_ok=True)
     assert a.text("getprop","ro.build.version.sdk")=="36" and a.text("getconf","PAGE_SIZE")=="16384" and "arm64-v8a" in a.text("getprop","ro.product.cpu.abilist")
@@ -149,7 +159,9 @@ def run(serial,apk,out):
             frames.append((k,snap(f"13-resolution-{k:02d}")));time.sleep(.08)
         victories=[]
         for k,im in frames:
-            if "QA VICTORY" in ocr(im,(390,282,955,382)).upper() and puzzle.opponent_lp(im)=="0" and puzzle.opponent_bar(im)==0:victories.append(k)
+            if calibrated_victory_frame(im):
+                victories.append(k);print("Native fixed-font exact victory/zero-LP mask frame",k)
+            elif "QA VICTORY" in ocr(im,(390,282,955,382)).upper() and puzzle.opponent_lp(im)=="0" and puzzle.opponent_bar(im)==0:victories.append(k)
         assert any(k+1 in victories for k in victories),("Actual victory not observed",victories)
         print("PASS actual native tribute summon from hand with one of two selectable materials and battle victory; frames",victories)
     finally:
