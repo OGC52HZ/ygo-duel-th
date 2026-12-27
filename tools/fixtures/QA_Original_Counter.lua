@@ -13,7 +13,7 @@ for i=1,5 do
     Debug.AddCard(900000090+i, 1, 1, 0x01, 0, 0x08)
 end
 local e=Effect.CreateEffect(a)
-e:SetType(0x10) -- ignition
+e:SetType(0x40) -- EFFECT_TYPE_IGNITION from pinned OCGCore effect_constants.h
 e:SetRange(0x04)
 e:SetCost(function(e,tp,eg,ep,ev,re,r,rp,chk)
     if chk==0 then return Duel.IsCanRemoveCounter(tp,1,0,counter,3,0x80) end
