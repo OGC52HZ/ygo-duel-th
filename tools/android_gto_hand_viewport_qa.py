@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Actual native Test Hand on a distinct 16:9 translated emulator viewport."""
-import argparse,io,pathlib,time,subprocess
+import argparse,io,pathlib,time,subprocess,re
 from PIL import Image,ImageOps,ImageChops
 import android_runtime_smoke as smoke
 p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--apk",type=pathlib.Path,required=True);p.add_argument("--out",type=pathlib.Path,required=True)
@@ -13,8 +13,12 @@ def snap(label):
     im=Image.open(raw).convert("RGB");assert im.size==(1920,1080),im.size
     norm=im.resize((1024,640),Image.Resampling.NEAREST);norm.save(a.out/(label+"-canonical.png"));return norm
 def log():return adb.run("logcat","-d","-s","DMGXWindBotAot:I","EDOProWindBotIgnite:I","AndroidRuntime:E").stdout.decode("utf8","replace")
+def raw_frame(label):return Image.open(a.out/(label+"-raw.png")).convert("RGB")
+def raw_ocr(frame,box,psm=7):
+    c=frame.crop(box);c=c.resize((c.width*4,c.height*4));b=io.BytesIO();c.save(b,format="PNG")
+    return subprocess.run(["tesseract","stdin","stdout","--psm",str(psm)],input=b.getvalue(),capture_output=True,check=True).stdout.decode("utf8","replace").strip().upper()
 def tap(x,y,label,prev,wait=3):
-    adb.shell("input","tap",str(round(x*1920/1024)),str(round(y*1080/640)))
+    adb.shell("input","tap",str(x),str(y))
     time.sleep(wait);im=snap(label)
     assert sum(max(c)>16 for c in ImageChops.difference(prev,im).getdata())>1000,("Native UI transition not observed",label)
     return im
@@ -51,16 +55,33 @@ try:
     assert adb.native_launch_observed();time.sleep(8);adb.dismiss_immersive_intro()
     menu=snap("01-menu")
     assert sum(abs(r-76)<=3 and abs(g-158)<=3 and abs(b-114)<=3 for r,g,b in menu.getdata())>200000
-    r,g,b=menu.getpixel((350,258))
-    if b>r+40 and b>g+40:menu=tap(562,367,"01b-changelog-dismissed",menu)
-    deck=tap(510,385,"02-deck-editor",menu,5)
+    raw=raw_frame("01-menu")
+    # ResizeWin centers the fixed-size dialog, not a stretched canonical box.
+    query=raw_ocr(raw,(785,518,1010,550))
+    print("Raw changelog text",query)
+    if "CHANGELOG" in query:
+        no=raw_ocr(raw,(986,576,1033,600));assert "NO" in no,no
+        menu=tap(1010,587,"01b-changelog-dismissed",menu)
+        raw=raw_frame("01b-changelog-dismissed")
+    deck_label=raw_ocr(raw,(826,593,1086,623));print("Raw deck label",deck_label)
+    assert "DECK" in deck_label,deck_label
+    deck=tap(955,607,"02-deck-editor",menu,5)
     assert magenta(deck)>20000
     print("Native deck colored grid",magenta(deck))
-    hand=tap(250,110,"03-test-hand-entry",deck,5)
+    rawdeck=raw_frame("02-deck-editor")
+    # The root GUI button may be fixed or aligned with resized left panel.
+    candidates=[(205,90,295,130),(384,152,553,220),(384,90,553,130),(205,152,295,220)]
+    found=[]
+    for box in candidates:
+        label=raw_ocr(rawdeck,box,6);print("Test Hand candidate",box,label)
+        if re.search(r"\b1297\b",label):found.append(box)
+    assert len(found)==1,("Unique Test Hand label not observed",found)
+    x0,y0,x1,y1=found[0]
+    hand=tap((x0+x1)//2,(y0+y1)//2,"03-test-hand-entry",deck,5)
     end=time.monotonic()+60;stable=0
     while time.monotonic()<end:
         hand=snap("04-test-hand-board")
-        spans=hand_runs(hand);mine=lp_ocr(hand,(450,5,510,35));opp=lp_ocr(hand,(810,5,870,35))
+        spans=hand_runs(hand);rawhand=raw_frame("04-test-hand-board");mine=lp_ocr(rawhand,(844,8,957,60));opp=lp_ocr(rawhand,(1518,8,1632,60))
         stable=stable+1 if len(spans)==5 and mine.count("8000")>=2 and opp.count("8000")>=2 else 0
         if stable>=2:break
         time.sleep(1)
