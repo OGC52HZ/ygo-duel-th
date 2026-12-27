@@ -69,15 +69,13 @@ try:
     assert magenta(deck)>20000
     print("Native deck colored grid",magenta(deck))
     rawdeck=raw_frame("02-deck-editor")
-    # The root GUI button may be fixed or aligned with resized left panel.
-    candidates=[(205,90,295,130),(384,152,553,220),(384,90,553,130),(205,152,295,220)]
-    found=[]
-    for box in candidates:
-        label=raw_ocr(rawdeck,box,6);print("Test Hand candidate",box,label)
-        if re.search(r"\b1297\b",label):found.append(box)
-    assert len(found)==1,("Unique Test Hand label not observed",found)
-    x0,y0,x1,y1=found[0]
-    hand=tap((x0+x1)//2,(y0+y1)//2,"03-test-hand-entry",deck,5)
+    # Actual 1920x1080 native frame: button (384,151)-(553,219);
+    # the wide blank gradient defeats OCR. Isolate only the observed label.
+    label_box=(417,175,521,194)
+    reads=[raw_ocr(rawdeck,label_box,mode) for mode in (7,8)]
+    print("Observed raw Test Hand label",label_box,reads)
+    assert all(re.sub(r"\s+","",r)=="QASTRING1297" for r in reads),("Native Test Hand label not observed",reads)
+    hand=tap(468,185,"03-test-hand-entry",deck,5)
     end=time.monotonic()+60;stable=0
     while time.monotonic()<end:
         hand=snap("04-test-hand-board")
