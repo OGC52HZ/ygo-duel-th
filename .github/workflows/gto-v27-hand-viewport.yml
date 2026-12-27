@@ -1,5 +1,5 @@
-name: GTO DUEL V27 16:9 and 20:9 native Test Hand viewport synthetic QA (NOT release)
-## Controlled same-APK viewport A/B, no concurrent Gradle build.
+name: GTO DUEL V27 native 20:9 Test Hand on calibrated AVD (NOT release)
+## Native 20:9 framebuffer verified by separate display-only preflight; prior 16:9 control retained.
 on:
   push:
     branches: [v27-thai-recovery]
@@ -302,11 +302,19 @@ jobs:
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | "$sdk/avdmanager" create avd --force --name DMGX_MODERN_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_MODERN_QA.avd"
           test -f "$ANDROID_AVD_HOME/DMGX_MODERN_QA.ini"
-      - name: Test actual original native deck editor and Test Hand at 1920x1080 and 2400x1080
+          python - "$ANDROID_AVD_HOME/DMGX_MODERN_QA.avd/config.ini" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          edits={"hw.lcd.width":"1080","hw.lcd.height":"2400","hw.lcd.density":"160","skin.name":"1080x2400","skin.path":"_no_skin"}
+          lines=[line for line in p.read_text().splitlines() if line.partition("=")[0].strip() not in edits]
+          p.write_text("\n".join(lines+[f"{k}={v}" for k,v in edits.items()])+"\n")
+          print(edits)
+          PY
+      - name: Test actual original native deck editor and Test Hand at calibrated 2400x1080
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          "$ANDROID_HOME/emulator/emulator" -avd DMGX_MODERN_QA -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/modern-emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd DMGX_MODERN_QA -skin 1080x2400 -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/modern-emulator.log" 2>&1 &
           emu_pid=$!
           trap 'grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/modern-emulator.log" | tail -40 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
           sleep 5
@@ -320,8 +328,19 @@ jobs:
           test "$ready" = 1
           adb -s emulator-5554 shell input keyevent 82
           adb -s emulator-5554 shell wm dismiss-keyguard || true
-          adb -s emulator-5554 shell wm size 1920x1080
-          adb -s emulator-5554 shell wm density 160
+          adb -s emulator-5554 shell wm size | tee qa-evidence/physical-size.txt
+          grep -F 'Physical size: 1080x2400' qa-evidence/physical-size.txt
+          adb -s emulator-5554 shell wm density | tee qa-evidence/physical-density.txt
+          grep -F 'Physical density: 160' qa-evidence/physical-density.txt
+          adb -s emulator-5554 exec-out screencap -p > qa-evidence/launcher-framebuffer.png
+          python - <<'PY'
+          from pathlib import Path
+          import struct
+          p=Path("qa-evidence/launcher-framebuffer.png").read_bytes()
+          assert p[:8]==bytes([137,80,78,71,13,10,26,10])
+          dims=struct.unpack(">II",p[16:24]);print("Actual launcher framebuffer",dims)
+          assert sorted(dims)==[1080,2400],dims
+          PY
           {
             adb -s emulator-5554 shell getprop ro.build.version.sdk
             adb -s emulator-5554 shell getprop ro.product.cpu.abilist
@@ -331,18 +350,13 @@ jobs:
           } | tee qa-evidence/boot.txt
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 36
           test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 16384
-          mkdir -p qa-evidence/1920 qa-evidence/2400
-          /usr/bin/python3 -u tools/android_gto_hand_viewport_qa.py --serial emulator-5554 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence/1920 --width 1920 2>&1 | tee qa-evidence/1920/hand-test.txt
-          # Uninstall only the disposable synthetic fixture, then test the identical signed APK.
-          adb -s emulator-5554 uninstall io.github.ogc52hz.dmgxduel
-          adb -s emulator-5554 shell wm size 2400x1080
-          adb -s emulator-5554 shell wm density 160
+          mkdir -p qa-evidence/2400
           /usr/bin/python3 -u tools/android_gto_hand_viewport_qa.py --serial emulator-5554 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence/2400 --width 2400 2>&1 | tee qa-evidence/2400/hand-test.txt
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GTO-V27-16x9-20x9-Test-Hand-EVIDENCE-ONLY
+          name: GTO-V27-20x9-Test-Hand-EVIDENCE-ONLY
           path: qa-evidence/
           retention-days: 2
           if-no-files-found: warn
