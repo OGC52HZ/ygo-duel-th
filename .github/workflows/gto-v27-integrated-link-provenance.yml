@@ -22,7 +22,17 @@ jobs:
           set -euo pipefail
           command -v python3
           command -v g++
-          test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; then
+            curl --fail --location --retry 1 --max-time 420 https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o "$RUNNER_TEMP/gto-ndk-r28c.zip"
+            echo "dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f  $RUNNER_TEMP/gto-ndk-r28c.zip" | sha256sum -c -
+            unzip -q "$RUNNER_TEMP/gto-ndk-r28c.zip" -d "$RUNNER_TEMP"
+            mkdir -p "$ANDROID_HOME/ndk"
+            test ! -e "$ndk"
+            mv "$RUNNER_TEMP/android-ndk-r28c" "$ndk"
+          fi
+          grep -F 'Pkg.Revision = 28.2.13676358' "$ndk/source.properties"
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-venv
       - uses: actions/checkout@v4
