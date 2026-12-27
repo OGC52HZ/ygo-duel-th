@@ -1,0 +1,297 @@
+[
+  {
+    "archive": "liblua.a",
+    "members": [
+      {
+        "bytes": 231192,
+        "member": "lapi.o",
+        "sha256": "e77663762b70c1d897a1d3dd0655fb07a9529e3d5bdf02b8aea601079f932e1b"
+      },
+      {
+        "bytes": 172024,
+        "member": "lauxlib.o",
+        "sha256": "c3f250d30ea70cf58798dbd4f1c144d1e42f739267b91fe38d70fb20fb55a343"
+      },
+      {
+        "bytes": 79200,
+        "member": "lbaselib.o",
+        "sha256": "dec67177773a8b704426942415135c97d2d0554d5f1e62bd560c960264b368d2"
+      },
+      {
+        "bytes": 272232,
+        "member": "lcode.o",
+        "sha256": "b6c90ada1eb694c41171e06ba32b1919d5b7df62ed1218ffd839d4cd48b35866"
+      },
+      {
+        "bytes": 2544,
+        "member": "lctype.o",
+        "sha256": "958de62989d6f517c4824075f51b516f3f3e6ac980d50df6c53e6936a09047c0"
+      },
+      {
+        "bytes": 122832,
+        "member": "ldebug.o",
+        "sha256": "00ffbb542962aa7e32e32f887673c76cdc59d3e2ad55480c0dd235bfa36537fb"
+      },
+      {
+        "bytes": 109544,
+        "member": "ldo.o",
+        "sha256": "ff83f9b805612aab2ed1633cdb638359ece853900949794f23b404635ba1886d"
+      },
+      {
+        "bytes": 51024,
+        "member": "ldump.o",
+        "sha256": "e8ca11cc2b02d1d297555b1e389177e2891fcc1768173b5762a0deb774293a06"
+      },
+      {
+        "bytes": 44016,
+        "member": "lfunc.o",
+        "sha256": "4f054cd734ddacc9c291a9a37bef60e36bf734c3a92766c3c294453da79c6a7c"
+      },
+      {
+        "bytes": 155744,
+        "member": "lgc.o",
+        "sha256": "1502faaee624737423aa8e8c41708bb1fe274c25a6aec78de97b9a2ed272c2d0"
+      },
+      {
+        "bytes": 112640,
+        "member": "liolib.o",
+        "sha256": "5b71cbd77698593553e42f60b6ee10b11706523ca16b27608b096d7333b2b30e"
+      },
+      {
+        "bytes": 104272,
+        "member": "llex.o",
+        "sha256": "35181d3bae242bf2b85e5427496a2232c01c9e3b1cbce3c658c7b5cceb4263a9"
+      },
+      {
+        "bytes": 64408,
+        "member": "lmathlib.o",
+        "sha256": "019697ca31011f04f891c9cb2cf789491a0c9a67c369186a3b4887605f4d2766"
+      },
+      {
+        "bytes": 33504,
+        "member": "lmem.o",
+        "sha256": "bae8eda83754600d51d88bcd74871c50835a99bbe141cb889bc46ba17b9d6856"
+      },
+      {
+        "bytes": 86848,
+        "member": "lobject.o",
+        "sha256": "447b08289ce6306d30c653444ec8087ec20a4a5e23927e017cf6423c96c7d8fa"
+      },
+      {
+        "bytes": 2376,
+        "member": "lopcodes.o",
+        "sha256": "eee0af47cc25f846038d649ff7a78b8f4945304b96140ee1e107df54abacee41"
+      },
+      {
+        "bytes": 271688,
+        "member": "lparser.o",
+        "sha256": "3612f8ed97c80df4f2713977b496e45b9822d5add9600f36ffb10676e56bc6d4"
+      },
+      {
+        "bytes": 57336,
+        "member": "lstate.o",
+        "sha256": "1eb5841d8498ca4859601d5904af469fcbdaae59f86fb950ca90b2ade8f00702"
+      },
+      {
+        "bytes": 46792,
+        "member": "lstring.o",
+        "sha256": "51647eb271681cfd25616b2f6b3e24252bb38f2f6ed3222aeec7b1d084e07d80"
+      },
+      {
+        "bytes": 211512,
+        "member": "lstrlib.o",
+        "sha256": "15917971062a333192e9011d9bda3d3b57503f116712078b8103db566766b5e0"
+      },
+      {
+        "bytes": 97936,
+        "member": "ltable.o",
+        "sha256": "a6ac0fb84ed0415fd62593a1e565673da795e1d32efc0916af14c25271ddc97a"
+      },
+      {
+        "bytes": 48152,
+        "member": "ltablib.o",
+        "sha256": "d0c30f3024865e091c0a16e2c72697ec2471cc1b8b84179e5ff52f739857f08a"
+      },
+      {
+        "bytes": 61568,
+        "member": "ltm.o",
+        "sha256": "07e0e40830d5ca35e1d0e23746f7ce9eca83f2b56c369d0effa9b61b0dd581cf"
+      },
+      {
+        "bytes": 61688,
+        "member": "lundump.o",
+        "sha256": "d1f9003acf60e823a3d316c633b3ed6250150ef60b478f08a56c5c4319f6d751"
+      },
+      {
+        "bytes": 252720,
+        "member": "lvm.o",
+        "sha256": "b6add74d1a7e04b8c1d84973d41794e1b61731a9d43cd9ac72bc0e678a1bd49c"
+      },
+      {
+        "bytes": 13848,
+        "member": "lzio.o",
+        "sha256": "2ce4fc03b07e83be1e186fae6c66feb01a70c0ffaa5c6a6c2258e5d8dd77253a"
+      }
+    ],
+    "sha256": "c9301f690724a36aa13259f3b474e0e33960a0c750c5bfa99c9c95e9b40644c1"
+  },
+  {
+    "archive": "libc++_static.a",
+    "members": [
+      {
+        "bytes": 44080,
+        "member": "hash.cpp.o",
+        "sha256": "02100f83c3c50ef5a06064dca31cbe7a5be5e95153eca5044d5da44d0cfe0264"
+      },
+      {
+        "bytes": 4584,
+        "member": "new_helpers.cpp.o",
+        "sha256": "99359daf2bbd1116ab1f782441d51028253d40ecf52ad2a3d16db7608b5db21a"
+      },
+      {
+        "bytes": 96776,
+        "member": "stdexcept.cpp.o",
+        "sha256": "6a5333a28d0d19504e082314dec22aec105dc69f6a8e04c2a19320eb510fbc60"
+      },
+      {
+        "bytes": 11040,
+        "member": "variant.cpp.o",
+        "sha256": "50551dd1b08d41c78d6ad3f5fd1f7144fe952ef439f63b9964d4bfea418cb81f"
+      }
+    ],
+    "sha256": "111648eb99781b8a734f3557aa1bd1efbd875af6b35b545eae1d89d75cd41b2a"
+  },
+  {
+    "archive": "libc++abi.a",
+    "members": [
+      {
+        "bytes": 6880,
+        "member": "abort_message.cpp.o",
+        "sha256": "dbc8bb86224890c970352b9ae5bbc0bf5a51935f3c26feaeff7f3c2a132cdba6"
+      },
+      {
+        "bytes": 36592,
+        "member": "cxa_default_handlers.cpp.o",
+        "sha256": "126eca5570a5c46c5604e122f6723ef1b2c5ddb22b5314b764add330ae7dd1ec"
+      },
+      {
+        "bytes": 2449952,
+        "member": "cxa_demangle.cpp.o",
+        "sha256": "f4fc0e88b59128800c127f53f87947271bf0be77bcb5a70afd519da5373160de"
+      },
+      {
+        "bytes": 65136,
+        "member": "cxa_exception.cpp.o",
+        "sha256": "caf374e776ab25e896d521d0cc6082a333cf13665b229547b80cde05c2c1d63f"
+      },
+      {
+        "bytes": 14672,
+        "member": "cxa_exception_storage.cpp.o",
+        "sha256": "9f405825491d34f6cdb2bc04749bab8c11d917b4d356d013907546514dcf21bc"
+      },
+      {
+        "bytes": 24120,
+        "member": "cxa_handlers.cpp.o",
+        "sha256": "3bb41056124297ff99c976064c523dae3d70503608ca2504f4fec8fcc71753b5"
+      },
+      {
+        "bytes": 55920,
+        "member": "cxa_personality.cpp.o",
+        "sha256": "d3ba718e11a51149923b0e48ca975b5c3f9ffcbbf67562993439e77a69a41e07"
+      },
+      {
+        "bytes": 4824,
+        "member": "cxa_virtual.cpp.o",
+        "sha256": "be7ffea8c00c2d79dc20b0a57bc10cedf14fa0e0ccfbe8376e9232c378dd5f3e"
+      },
+      {
+        "bytes": 32952,
+        "member": "fallback_malloc.cpp.o",
+        "sha256": "eef4ce9f79962b78e8da58702a4b33cd27199b2bfa67340fbf02648df8daa830"
+      },
+      {
+        "bytes": 166456,
+        "member": "private_typeinfo.cpp.o",
+        "sha256": "875292008a92984fee9d80d2d7e83cb24194d8d6bc6e5022360a14868e90c10b"
+      },
+      {
+        "bytes": 23048,
+        "member": "stdlib_exception.cpp.o",
+        "sha256": "123c3a0fd51d6d2a1dd284af8c7f49cb81d5e2f9ce42310952877c7dc471a70e"
+      },
+      {
+        "bytes": 34112,
+        "member": "stdlib_new_delete.cpp.o",
+        "sha256": "ab43e30291482f85ca46280c5b99005768c2fade9f306d65fe1ad87395163510"
+      },
+      {
+        "bytes": 38552,
+        "member": "stdlib_stdexcept.cpp.o",
+        "sha256": "40c43df0f6e0a2b4649a5d224c7d3feed954e7ce6161051ba6282aeb54098c0f"
+      },
+      {
+        "bytes": 18680,
+        "member": "stdlib_typeinfo.cpp.o",
+        "sha256": "2a6d77a0cf54d13c4b41c1a4460e5ec764106fd9e7b2a97c90c888fd9a14476e"
+      }
+    ],
+    "sha256": "da34de171d83e7e9fb0d7b99ce9b0ac88ce5368dd3b581efe13971ef6152edbe"
+  },
+  {
+    "archive": "libunwind.a",
+    "members": [
+      {
+        "bytes": 7960,
+        "member": "UnwindLevel1.c.o",
+        "sha256": "d41072d89a6a9c9cfea4dc5e8850f554f3a25a42fa947dbeff86b1ec262d70cc"
+      },
+      {
+        "bytes": 824,
+        "member": "UnwindRegistersRestore.S.o",
+        "sha256": "94f2b15915414cc4e417bf27a1ddbd14a7886f4089bdae9f0ae7512805cfd748"
+      },
+      {
+        "bytes": 848,
+        "member": "UnwindRegistersSave.S.o",
+        "sha256": "11c56afba75477b315a36e50722fbead7931708a15d1670357d13bd46f16b609"
+      },
+      {
+        "bytes": 65176,
+        "member": "libunwind.cpp.o",
+        "sha256": "5738be0147469f72ef8604677f2849f2ad24265f527db970b66f14c1b6010842"
+      }
+    ],
+    "sha256": "cee1176cb585dbd90891470f8c40ae913922515edb225698d819290fc0132787"
+  },
+  {
+    "archive": "libclang_rt.builtins-aarch64-android.a",
+    "members": [
+      {
+        "bytes": 6256,
+        "member": "aarch64.c.o",
+        "sha256": "84a4fb6ce9f96bb65d15cacc58b9486d5121a6faa4865a7334baef8ee2d842e9"
+      },
+      {
+        "bytes": 5120,
+        "member": "emutls.c.o",
+        "sha256": "04fc051bb3ee744032b5bf4ded6b3c2feaf525523195e5070261b36ec09ce654"
+      },
+      {
+        "bytes": 1152,
+        "member": "outline_atomic_ldadd4_4.S.o",
+        "sha256": "a7f7f7b763d1490414bb574a6bc096c94873ec408ec458158b51497a8a36ce49"
+      },
+      {
+        "bytes": 1152,
+        "member": "outline_atomic_ldadd8_4.S.o",
+        "sha256": "5e67348cc88db9d202d56474ce7ee80c61fcfa3b441b10d2261e8ec4b26ab790"
+      },
+      {
+        "bytes": 1144,
+        "member": "outline_atomic_swp8_4.S.o",
+        "sha256": "b6974ce90eb9bbc385eeeabba2dde94b9c05913112e3f52b2522ae2555781dfe"
+      }
+    ],
+    "sha256": "9c94855d5c2e6db3797dc4b45fc4122927bd508944ac8ca4f4519c68a58f2ab1"
+  }
+]
