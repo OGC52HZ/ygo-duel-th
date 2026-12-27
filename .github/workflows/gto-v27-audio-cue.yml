@@ -285,6 +285,7 @@ jobs:
           "$bt/apksigner" verify --verbose "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-signature.txt
           "$bt/zipalign" -c -P 16 4 "$RUNNER_TEMP/fixture.apk"
           sha256sum "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-sha.txt
+          bash qa/audio_capture_control/build.sh "$RUNNER_TEMP/audio-control" "$RUNNER_TEMP/synthetic.jks" | tee qa-evidence/framework-control-build.txt
       - name: Prepare standard free Android 16 16KiB translated emulator
         run: |
           set -euo pipefail
@@ -331,11 +332,31 @@ jobs:
           } | tee qa-evidence/boot.txt
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 36
           test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+          adb -s emulator-5554 shell cmd media_session volume --stream 3 --get | tee qa-evidence/media-volume-before.txt || true
+          adb -s emulator-5554 install --no-incremental "$RUNNER_TEMP/audio-control/control.apk"
+          adb -s emulator-5554 shell am start -W -n io.github.ogc52hz.audiocaptureqa/.MainActivity
+          control_pass=0
+          for i in $(seq 1 20); do
+            adb -s emulator-5554 logcat -d -s GTO_AUDIO_CONTROL:I > qa-evidence/framework-control-runtime.txt
+            if grep -F 'PASS framework playback head=' qa-evidence/framework-control-runtime.txt; then control_pass=1; break; fi
+            if grep -F 'FAIL framework playback' qa-evidence/framework-control-runtime.txt; then break; fi
+            sleep 1
+          done
+          echo "framework_control_pass=$control_pass" | tee qa-evidence/framework-control-status.txt
+          adb -s emulator-5554 shell am force-stop io.github.ogc52hz.audiocaptureqa
+          set +e
           /usr/bin/python3 -u tools/android_gto_audio_cue_qa.py run --serial emulator-5554 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence 2>&1 | tee qa-evidence/single-puzzle-test.txt
+          game_status=${PIPESTATUS[0]}
+          set -e
+          adb -s emulator-5554 logcat -d -s openal:V AudioTrack:V AudioFlinger:I AudioPolicyManager:I GTO_AUDIO_CONTROL:I AndroidRuntime:E > qa-evidence/audio-android-runtime.txt || true
+          adb -s emulator-5554 shell dumpsys audio > qa-evidence/audio-routing.txt || true
+          adb -s emulator-5554 shell dumpsys media.audio_flinger > qa-evidence/audio-flinger.txt || true
           adb -s emulator-5554 emu kill
           wait "$emu_pid" || true
           test -s "$QEMU_WAV_PATH" || { echo "Emulator WAV output backend did not produce a capture; not app audio proof"; exit 1; }
-          /usr/bin/python3 tools/android_gto_audio_cue_qa.py analyze "$QEMU_WAV_PATH" qa-evidence/audio-cue-summary.json --required phase_m1 phase_bp voice_win | tee qa-evidence/audio-analysis.txt
+          /usr/bin/python3 tools/android_gto_audio_cue_qa.py analyze "$QEMU_WAV_PATH" qa-evidence/audio-cue-summary.json --required framework_control phase_m1 phase_bp voice_win attack | tee qa-evidence/audio-analysis.txt
+          test "$control_pass" = 1
+          test "$game_status" = 0
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
         uses: actions/upload-artifact@v4
