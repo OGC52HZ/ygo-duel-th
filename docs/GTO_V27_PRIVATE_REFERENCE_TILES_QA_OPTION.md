@@ -1,0 +1,10 @@
+# Original text reference tiles — separate private QA option
+2026-12-27. This is an alternative visual aid, not official or equivalent card artwork, not user approval to replace art and not a release. Source-only recipe reads the exact supplied R9/R5 and reviewed locale locally. Original geometry, type-colour classification and unique modular identifier, English name, supplied numerical stats, ID. No creature illustrations, copied card frames, third-party logos, music or online asset downloads. For 47 archived/14 unsupported records the tile visibly indicates respective status; active mechanical IDs are not necessarily playable or legal cards.
+
+Generated 25,217 / 25,217 distinct indexed PNG files, 177×254. Each matches the exact source locale ID; SQL and name wrapping assertions succeeded. Primary OFL Thai/Latin plus exact stock OFL Noto Sans JP fallback for 54 English names requiring symbols; all names have glyph coverage and full text fits at most four lines. Visual review of 24 representative tiles includes two names with star glyphs and retired records. Independent sample run bytes match all 24 full-run samples exactly. Independently checked 25,217 unique image hashes, all PNGs fully decoded and all ZIP CRC passed.
+- Archive 48,158,465 bytes; SHA-256 0fda786d68ec0120c8f58a5b3d965efd6e5757534697383361d1b9c5cf9f9add.
+- Aggregate path+image digest 22081badb3582a9ab75352cfdcb99bfe3e35744779cc9838a4a38e1877be5590.
+- 25,156 active mechanical, 47 archived, 14 unsupported; 45,367,661 individual PNG bytes.
+- Source-only recipe SHA-256 0d165764a2e8104ab4a6a1bedb072095e62d32ed86ed4f43fc0d0fa8c777cdb6.
+
+No images or source data published or delivered; actual native display with this private set and release/legal approval remain open. It does not certify that all 25,217 cards can be played or that official artwork may be redistributed. Existing user files not overwritten. This alternative avoids the 4,225 unverified original card pictures in the previous delta and may improve usability relative to a single shared placeholder. User choice still pending.
