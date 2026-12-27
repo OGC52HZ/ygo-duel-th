@@ -3,7 +3,7 @@
 """Actual original EDOPro language selection and authored synthetic locale card display."""
 import argparse,csv,hashlib,io,pathlib,sqlite3,subprocess,tempfile,time,zipfile
 from copy import copy
-from PIL import Image,ImageChops
+from PIL import Image,ImageChops,ImageOps
 import android_runtime_smoke as smoke
 import android_windbot_modern_qa as modern
 
@@ -75,12 +75,18 @@ def run(serial,apk,out):
     def tap(x,y,label,wait=2):
         a.shell("input","tap",str(x),str(y));time.sleep(wait);return snap(label)
     def log():return a.run("logcat","-d","-s","DMGXWindBotAot:I","EDOProWindBotIgnite:I","AndroidRuntime:E").stdout.decode("utf8","replace")
-    menubox=(370,370,650,400);namebox=(12,314,288,345);descbox=(12,410,292,485)
+    menubox=(440,373,582,395);namebox=(12,314,288,345);descbox=(12,410,292,485)
     def verify_menu(lang,label):
         end=time.monotonic()+25;stable=0
         while time.monotonic()<end:
-            im=snap(label);s=ocr(im,menubox).upper()
-            ok=("QA "+lang.upper()) in s
+            im=snap(label);crop=im.crop(menubox).convert("L");seen=[]
+            for threshold in (90,120,130):
+                m=ImageOps.expand(crop.point(lambda v:0 if v<threshold else 255),border=5,fill=255)
+                m=m.resize((m.width*5,m.height*5));b=io.BytesIO();m.save(b,format="PNG")
+                res=subprocess.run(["tesseract","stdin","stdout","--psm","7","-c","tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ "],input=b.getvalue(),capture_output=True,check=True)
+                seen.append(res.stdout.decode("utf8","replace").strip())
+            s=repr(seen)
+            ok=any(("QA "+lang.upper()) in x for x in seen)
             stable=stable+1 if ok else 0
             if stable>=2:break
             time.sleep(1)
