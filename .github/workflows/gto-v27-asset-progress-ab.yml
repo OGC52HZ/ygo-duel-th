@@ -284,7 +284,7 @@ jobs:
           cp "$apk" "$RUNNER_TEMP/asset-progress-fixtures/baseline-code-only.apk"
           python3 tools/patch_asset_progress_throttle.py upstream | tee qa-evidence/progress-patch.txt
           git -C upstream diff --check
-          (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace) 2>&1 | tee qa-evidence/progress-gradle.log
+          (cd upstream && ./gradlew assembleDebug --no-daemon --stacktrace --rerun-tasks) 2>&1 | tee qa-evidence/progress-gradle.log
           cp "$apk" "$RUNNER_TEMP/asset-progress-fixtures/candidate-code-only.apk"
           /usr/bin/python3 tools/android_gto_scale52_qa.py prepare "$RUNNER_TEMP/asset-progress-fixtures/baseline-code-only.apk" "$RUNNER_TEMP/asset-progress-fixtures/baseline-unsigned.apk" upstream/libs/arm64-v8a | tee qa-evidence/baseline-prepare.txt
           /usr/bin/python3 tools/android_gto_scale52_qa.py prepare "$RUNNER_TEMP/asset-progress-fixtures/candidate-code-only.apk" "$RUNNER_TEMP/asset-progress-fixtures/candidate-unsigned.apk" upstream/libs/arm64-v8a | tee qa-evidence/candidate-prepare.txt
@@ -355,3 +355,5 @@ jobs:
           if-no-files-found: warn
 
 
+
+# Retry after javac missing late-added standalone helper; nested in AssetCopy now.
