@@ -27,6 +27,37 @@ class ReleaseGateTest(unittest.TestCase):
         gate.validate_native_abi("native-code: 'arm64-v8a' ")
         for wrong in ("native-code: 'arm64-v8a' 'x86_64'","native-code: 'x86_64'",""):
             with self.subTest(wrong=wrong),self.assertRaises(ValueError):gate.validate_native_abi(wrong)
+    def test_packaged_components_and_resource_manifest(self):
+        prefix="assets/defaults/"
+        native={"lib/arm64-v8a/"+n:b"synthetic-placeholder-not-ELF" for n in gate.REQUIRED_NATIVE_COMPONENTS}
+        copyfiles={n:b"unit-test-only" for n in gate.REQUIRED_COPY_FILES}
+        dirs={"config","script","expansions","config/languages/Thai"}
+        rows=sorted(dirs|set(copyfiles))
+        entries={**native,**{prefix+n:v for n,v in copyfiles.items()},
+                 "assets/index.txt":("\n".join(sorted(dirs))+"\n").encode(),
+                 "assets/filelist.txt":("\n".join(rows)+"\n").encode(),
+                 "assets/update/config/strings.conf":b"unit-test-only",
+                 "assets/update/config/languages/Thai/strings.conf":b"unit-test-only"}
+        def validate(e):
+            f=io.BytesIO()
+            with zipfile.ZipFile(f,"w") as z:
+                for n,v in e.items():z.writestr(n,v)
+            with zipfile.ZipFile(f) as z:
+                gate.validate_native_components(z)
+                gate.validate_resource_manifest(z)
+        validate(entries)
+        for name in list(native)+[prefix+"script/utility.lua","assets/filelist.txt","assets/update/config/languages/Thai/strings.conf"]:
+            with self.subTest(missing=name),self.assertRaises(ValueError):
+                v=dict(entries);del v[name];validate(v)
+        for name,data in (("lib/arm64-v8a/libocgcore.so",b""),
+                          (prefix+"config/system.conf",b""),
+                          ("lib/x86_64/libocgcore.so",b"unit-test-only"),
+                          (prefix+"script/undeclared.lua",b"unit-test-only"),
+                          ("assets/filelist.txt",entries["assets/filelist.txt"]+b"script/utility.lua\n"),
+                          ("assets/index.txt",entries["assets/index.txt"]+b"script\n"),
+                          ("assets/update/config/languages/Thai/strings.conf",b"different")):
+            with self.subTest(modified=name),self.assertRaises(ValueError):
+                v=dict(entries);v[name]=data;validate(v)
     def test_locale_exact_rows(self):
         db=sqlite3.connect(":memory:")
         try:
