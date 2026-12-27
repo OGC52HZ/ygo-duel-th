@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Report resolved public Maven coordinates and exact notice identities, not license clearance.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
+import groovy.json.JsonOutput
+
+def sha = { InputStream stream ->
+    MessageDigest md = MessageDigest.getInstance("SHA-256")
+    stream.withCloseable { input ->
+        byte[] buf = new byte[65536]
+        for (int n = input.read(buf); n != -1; n = input.read(buf)) {
+            if (n > 0) md.update(buf, 0, n)
+        }
+    }
+    md.digest().encodeHex().toString()
+}
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.tasks.register("gtoRuntimeNoticeInventory") {
+        doLast {
+            def cfg = root.configurations.getByName("debugRuntimeClasspath")
+            def components = cfg.incoming.resolutionResult.allComponents.collect { it.id }
+                .findAll { it instanceof ModuleComponentIdentifier }
+                .sort { it.displayName }
+            def byId = [:]
+            cfg.resolvedConfiguration.resolvedArtifacts.each { a ->
+                def id = a.id.componentIdentifier
+                if (!(id instanceof ModuleComponentIdentifier)) {
+                    throw new GradleException("Unexpected non-Maven runtime component: " + id.displayName)
+                }
+                def file = a.file
+                def notices = []
+                if (file.name.endsWith(".aar") || file.name.endsWith(".jar")) {
+                    new ZipFile(file).withCloseable { z ->
+                        z.entries().each { e ->
+                            if (!e.directory && (e.name.toLowerCase(Locale.ROOT) =~ /(^|\/)(license|notice|copying|copyright|third[-_ ]party)([^\/]*$)/).find()) {
+                                notices << [path: e.name, sha256: sha(z.getInputStream(e))]
+                            }
+                        }
+                    }
+                }
+                if (!byId.containsKey(id.displayName)) byId[id.displayName] = []
+                byId[id.displayName] << [file: file.name, type: a.type, size: file.length(),
+                    sha256: sha(new FileInputStream(file)), embedded_notice_identities: notices.sort { it.path }]
+            }
+            def pomResults = root.dependencies.createArtifactResolutionQuery()
+                .forComponents(components)
+                .withArtifacts(MavenModule, MavenPomArtifact)
+                .execute()
+            def poms = [:]
+            def factory = DocumentBuilderFactory.newInstance()
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            factory.setXIncludeAware(false)
+            factory.setExpandEntityReferences(false)
+            pomResults.resolvedComponents.each { c ->
+                c.getArtifacts(MavenPomArtifact).each { a ->
+                    if (a instanceof ResolvedArtifactResult) {
+                        def doc = factory.newDocumentBuilder().parse(a.file)
+                        def entries = doc.getElementsByTagName("license")
+                        def licenses = []
+                        for (int i=0; i<entries.length; i++) {
+                            def node = entries.item(i)
+                            def map = [:]
+                            for (String tag : ["name", "url", "distribution"]) {
+                                def nodes = node.getElementsByTagName(tag)
+                                if (nodes.length > 0) map[tag] = nodes.item(0).textContent.trim()
+                            }
+                            licenses << map
+                        }
+                        poms[c.id.displayName] = [sha256: sha(new FileInputStream(a.file)), declared_licenses: licenses]
+                    }
+                }
+            }
+            def rows = components.collect { id ->
+                [coordinate: id.displayName, group: id.group, module: id.module, version: id.version,
+                 artifacts: (byId[id.displayName] ?: []).sort { it.file },
+                 pom: poms[id.displayName] ?: null]
+            }
+            def roots = cfg.incoming.resolutionResult.root.dependencies.findAll { it.hasProperty("selected") }
+                .collect { it.selected.id.displayName }.sort()
+            def result = [status: "PUBLIC_MAVEN_METADATA_ONLY_NOT_RELEASE_CLEARANCE",
+                upstream: "36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5",
+                configuration: cfg.name, direct_resolved_dependencies: roots, component_count: rows.size(),
+                components_with_artifacts: rows.count { !it.artifacts.empty },
+                missing_pom: rows.findAll { it.pom == null }.collect { it.coordinate },
+                no_declared_license: rows.findAll { it.pom != null && it.pom.declared_licenses.empty }.collect { it.coordinate },
+                components: rows]
+            def out= new File(System.getenv("GTO_NOTICE_REPORT"))
+            out.parentFile.mkdirs()
+            out.text=JsonOutput.prettyPrint(JsonOutput.toJson(result))+"\n"
+            println("Inventory: " + result.component_count + " components; missing POM " + result.missing_pom.size() + "; no explicit POM license " + result.no_declared_license.size())
+        }
+    }
+}
