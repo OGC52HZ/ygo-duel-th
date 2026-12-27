@@ -1,5 +1,5 @@
 name: GTO DUEL V27 native 20:9 Test Hand on calibrated AVD (NOT release)
-## Native 20:9 framebuffer verified by separate display-only preflight; prior 16:9 control retained.
+## Real 20:9 framebuffer; phone-class density (432dp smallest width) avoids a tablet-sized test device.
 on:
   push:
     branches: [v27-thai-recovery]
@@ -305,7 +305,7 @@ jobs:
           python - "$ANDROID_AVD_HOME/DMGX_MODERN_QA.avd/config.ini" <<'PY'
           import pathlib,sys
           p=pathlib.Path(sys.argv[1])
-          edits={"hw.lcd.width":"1080","hw.lcd.height":"2400","hw.lcd.density":"160","skin.name":"1080x2400","skin.path":"_no_skin"}
+          edits={"hw.lcd.width":"1080","hw.lcd.height":"2400","hw.lcd.density":"400","skin.name":"1080x2400","skin.path":"_no_skin"}
           lines=[line for line in p.read_text().splitlines() if line.partition("=")[0].strip() not in edits]
           p.write_text("\n".join(lines+[f"{k}={v}" for k,v in edits.items()])+"\n")
           print(edits)
@@ -331,7 +331,9 @@ jobs:
           adb -s emulator-5554 shell wm size | tee qa-evidence/physical-size.txt
           grep -F 'Physical size: 1080x2400' qa-evidence/physical-size.txt
           adb -s emulator-5554 shell wm density | tee qa-evidence/physical-density.txt
-          grep -F 'Physical density: 160' qa-evidence/physical-density.txt
+          grep -F 'Physical density: 400' qa-evidence/physical-density.txt
+          adb -s emulator-5554 shell am get-config | tee qa-evidence/launcher-config.txt
+          grep -E "sw[1-5][0-9][0-9]dp" qa-evidence/launcher-config.txt
           adb -s emulator-5554 exec-out screencap -p > qa-evidence/launcher-framebuffer.png
           python - <<'PY'
           from pathlib import Path
@@ -351,6 +353,7 @@ jobs:
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 36
           test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 16384
           mkdir -p qa-evidence/2400
+          trap 'adb -s emulator-5554 shell am get-config > qa-evidence/final-config.txt || true; adb -s emulator-5554 shell dumpsys window displays > qa-evidence/final-window-displays.txt || true; grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/modern-emulator.log" | tail -40 > qa-evidence/emulator-status.txt || true; adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$emu_pid" 2>/dev/null || true' EXIT
           /usr/bin/python3 -u tools/android_gto_hand_viewport_qa.py --serial emulator-5554 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence/2400 --width 2400 2>&1 | tee qa-evidence/2400/hand-test.txt
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
