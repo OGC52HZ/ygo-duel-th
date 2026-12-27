@@ -36,9 +36,9 @@ def lp_ocr(im,box):
     if bb is None:return []
     m=ImageOps.expand(m.crop(bb),border=5,fill=255)
     reads=[]
-    for scale in (5,7):
+    for scale in (4,5,7):
         z=m.resize((m.width*scale,m.height*scale));b=io.BytesIO();z.save(b,format="PNG")
-        r=subprocess.run(["tesseract","stdin","stdout","--psm","10","-c","tessedit_char_whitelist=0123456789"],input=b.getvalue(),capture_output=True,check=True)
+        r=subprocess.run(["tesseract","stdin","stdout","--psm","8","-c","tessedit_char_whitelist=0123456789"],input=b.getvalue(),capture_output=True,check=True)
         reads.append(r.stdout.decode("utf8","replace").strip())
     return reads
 try:
@@ -61,7 +61,7 @@ try:
     while time.monotonic()<end:
         hand=snap("04-test-hand-board")
         spans=hand_runs(hand);mine=lp_ocr(hand,(450,5,510,35));opp=lp_ocr(hand,(810,5,870,35))
-        stable=stable+1 if len(spans)==5 and mine.count("8000")>=1 and opp.count("8000")>=1 else 0
+        stable=stable+1 if len(spans)==5 and mine.count("8000")>=2 and opp.count("8000")>=2 else 0
         if stable>=2:break
         time.sleep(1)
     print("Actual 1920x1080 raw / canonical five-card spans",spans,"mine",mine,"opp",opp,"stable",stable)
