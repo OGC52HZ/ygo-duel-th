@@ -1,0 +1,51 @@
+name: GTO V27 isolated curl and OpenSSL source build (NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-curl-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: openssl-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: curl/curl
+          ref: e84766b621302deca6061aa5687a24e73bfaabbe
+          path: curl-source
+          persist-credentials: false
+      - name: Rebuild exact isolated source dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p dependency-logs
+          if [ ! -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          fi
+          bash tools/build_gto_openssl_candidate.sh openssl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl" 2>&1 | tee dependency-logs/openssl-build.txt
+          bash tools/build_gto_curl_candidate.sh curl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" "$RUNNER_TEMP/gto-curl" 2>&1 | tee dependency-logs/curl-build.txt
+      - name: Retain only source identity and build evidence
+        if: always()
+        run: |
+          mkdir -p dependency-logs
+          if [ -d "$RUNNER_TEMP/gto-curl/evidence" ]; then
+            cp "$RUNNER_TEMP"/gto-curl/evidence/*.txt dependency-logs/ || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GTO-V27-curl-source-build-EVIDENCE-ONLY
+          path: dependency-logs/*.txt
+          retention-days: 2
+          if-no-files-found: warn
