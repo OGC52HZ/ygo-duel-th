@@ -1,5 +1,5 @@
 name: GTO DUEL V27 native Thai counter prompt synthetic QA (NOT release)
-# Retry: authored fixture now uses pinned EFFECT_TYPE_IGNITION 0x40; prior 0x10 was spell/trap activation.
+# Retry: corrected ignition fixture visibly displayed ACTIVATE; tighten OCR to the observed label crop.
 on:
   push:
     branches: [v27-thai-recovery]
