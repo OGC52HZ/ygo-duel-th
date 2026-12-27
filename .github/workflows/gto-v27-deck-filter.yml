@@ -1,3 +1,4 @@
+# Controlled native type-reset step before positive ATK check.
 name: GTO DUEL V27 native deck type and ATK filter synthetic QA (NOT release)
 # QA follow-up: corrected centered Android type dialog detector; authored synthetic records only.
 on:
