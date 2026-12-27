@@ -341,3 +341,5 @@ jobs:
           if-no-files-found: warn
 
 
+
+# Retry with isolated white-glyph OCR validated against actual defeat frames 17 and 18.
