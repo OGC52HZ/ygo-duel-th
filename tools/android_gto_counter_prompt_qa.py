@@ -137,7 +137,17 @@ def run(serial,apk,out):
             frames.append((k,snap(f"11-resolution-{k:02d}")));time.sleep(.08)
         v=[]
         for k,im in frames:
-            if "QA VICTORY" in ocr(im,(390,282,955,382)).upper() and opp_lp(im)=="0" and opp_bar(im)==0:v.append(k)
+            # White victory text is drawn over a pale tooltip: isolate its bright glyphs.
+            crop=im.crop((505,305,805,350));seen=[]
+            for cutoff in (230,245):
+                m=Image.new("L",crop.size)
+                m.putdata([0 if min(px)>cutoff else 255 for px in crop.getdata()])
+                m=ImageOps.expand(m,border=5,fill=255);m=m.resize((m.width*3,m.height*3))
+                b=io.BytesIO();m.save(b,format="PNG")
+                res=subprocess.run(["tesseract","stdin","stdout","--psm","7","-c","tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ "],input=b.getvalue(),capture_output=True,check=True)
+                seen.append(res.stdout.decode("utf8","replace").strip())
+            if seen.count("QA VICTORY")==2 and opp_lp(im)=="0" and opp_bar(im)==0:v.append(k)
+        print("Exact victory OCR, LP zero, empty bar frames",v)
         assert any(k+1 in v for k in v),"Expected original native victory after three ordinary counter choices not observed"
         print("PASS actual counter prompts 3,2,1 and native victory after removing three counters; visually review Thai text")
     finally:
