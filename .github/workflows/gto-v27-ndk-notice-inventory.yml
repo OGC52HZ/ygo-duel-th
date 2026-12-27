@@ -29,8 +29,8 @@ jobs:
           int main() { return 0; }
           CPP
           "$llvm/bin/clang++" --target=aarch64-linux-android28 -static-libstdc++ -### "$RUNNER_TEMP/ndk-metadata-only.cpp" 2> qa-evidence/arm64-static-driver-plan.txt
-          python3 - "$ndk" <<'PY'
-          import pathlib,sys,hashlib,json,re
+          python3 - "$ndk" "$llvm/bin/clang++" <<'PY'
+          import pathlib,sys,hashlib,json,re,subprocess
           root=pathlib.Path(sys.argv[1])
           records=[]
           for p in sorted(root.rglob("*")):
@@ -45,11 +45,25 @@ jobs:
               records.append({"path":relative,"bytes":p.stat().st_size,"sha256":sha,"type":"notice_input" if notice else "arm64_runtime_candidate"})
           notices=[e for e in records if e["type"]=="notice_input"]
           libs=[e for e in records if e["type"]=="arm64_runtime_candidate"]
+          # Query the same driver for each explicitly named input. This discovers
+          # libunwind under the Clang resource directory and API-specific linker scripts.
+          driver=pathlib.Path(sys.argv[2])
+          resolved=[]
+          for name in ("libc++.a","libc++_static.a","libc++abi.a","libunwind.a","libclang_rt.builtins-aarch64-android.a","crtbegin_dynamic.o","crtend_android.o"):
+              value=subprocess.check_output([str(driver),"--target=aarch64-linux-android28","-print-file-name="+name],text=True).strip()
+              path=pathlib.Path(value).resolve()
+              assert path.is_file() and path.is_relative_to(root.resolve()),name
+              data=path.read_bytes()
+              entry={"name":name,"path":path.relative_to(root.resolve()).as_posix(),"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()}
+              if name=="libc++.a" and len(data)<2048 and not data.startswith(b"!<arch>"):
+                  entry["linker_script"]=data.decode("utf8")
+              resolved.append(entry)
+          assert len(resolved)==7
           assert notices and any(e["path"].endswith("/libc++_static.a") for e in libs)
           assert any(e["path"].endswith("/libclang_rt.builtins-aarch64-android.a") for e in libs)
-          out={"status":"toolchain-metadata-only-not-final-link-or-rights-approval","ndk_revision":"28.2.13676358","notice_count":len(notices),"runtime_path_count":len(libs),"entries":records}
+          out={"status":"toolchain-metadata-only-not-final-link-or-rights-approval","ndk_revision":"28.2.13676358","notice_count":len(notices),"runtime_path_count":len(libs),"entries":records,"driver_resolved_inputs":resolved}
           pathlib.Path("qa-evidence/ndk-input-index.json").write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
-          print("PASS NDK exact installed revision",out["ndk_revision"],"notice input count",len(notices),"runtime candidate path count",len(libs))
+          print("PASS NDK exact installed revision",out["ndk_revision"],"notice input count",len(notices),"runtime candidate path count",len(libs),"driver-resolved inputs",len(resolved))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
