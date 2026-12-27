@@ -1,5 +1,5 @@
-name: GTO DUEL V27 1920x1080 native Test Hand viewport synthetic QA (NOT release)
-## Retry after actual deck editor observed; isolate Test Hand text inside resized native button.
+name: GTO DUEL V27 16:9 and 20:9 native Test Hand viewport synthetic QA (NOT release)
+## Controlled same-APK viewport A/B, no concurrent Gradle build.
 on:
   push:
     branches: [v27-thai-recovery]
@@ -302,7 +302,7 @@ jobs:
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | "$sdk/avdmanager" create avd --force --name DMGX_MODERN_QA --package "$image" --path "$ANDROID_AVD_HOME/DMGX_MODERN_QA.avd"
           test -f "$ANDROID_AVD_HOME/DMGX_MODERN_QA.ini"
-      - name: Test actual original native deck editor and Test Hand at 1920x1080
+      - name: Test actual original native deck editor and Test Hand at 1920x1080 and 2400x1080
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -331,12 +331,18 @@ jobs:
           } | tee qa-evidence/boot.txt
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 36
           test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 16384
-          /usr/bin/python3 -u tools/android_gto_hand_viewport_qa.py --serial emulator-5554 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence 2>&1 | tee qa-evidence/hand-test.txt
+          mkdir -p qa-evidence/1920 qa-evidence/2400
+          /usr/bin/python3 -u tools/android_gto_hand_viewport_qa.py --serial emulator-5554 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence/1920 --width 1920 2>&1 | tee qa-evidence/1920/hand-test.txt
+          # Uninstall only the disposable synthetic fixture, then test the identical signed APK.
+          adb -s emulator-5554 uninstall io.github.ogc52hz.dmgxduel
+          adb -s emulator-5554 shell wm size 2400x1080
+          adb -s emulator-5554 shell wm density 160
+          /usr/bin/python3 -u tools/android_gto_hand_viewport_qa.py --serial emulator-5554 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence/2400 --width 2400 2>&1 | tee qa-evidence/2400/hand-test.txt
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GTO-V27-1920x1080-Test-Hand-EVIDENCE-ONLY
+          name: GTO-V27-16x9-20x9-Test-Hand-EVIDENCE-ONLY
           path: qa-evidence/
           retention-days: 2
           if-no-files-found: warn
