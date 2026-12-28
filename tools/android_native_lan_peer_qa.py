@@ -79,24 +79,40 @@ def run(serial,out):
         first_idle=len(peer.games(11))
         peer_side=peer.games(4)[-1][1]&1
         turns_before=len(peer.games(40))
+        chain_cursor=0
+        def service_optional_chain():
+            nonlocal chain_cursor
+            prompts=peer.games(16)
+            while chain_cursor<len(prompts):
+                msg=prompts[chain_cursor];chain_cursor+=1
+                assert len(msg)>=16 and msg[3]==0,"Unexpected forced chain in normal-only QA"
+                assert struct.unpack_from("<I",msg,12)[0]==0,"Unexpected activatable card in normal-only QA"
+                peer.send(1,struct.pack("<i",-1))
+                print("Handled actual empty optional chain prompt",chain_cursor,flush=True)
+        def with_chains(condition):
+            service_optional_chain()
+            return condition()
         peer.send(1,struct.pack("<i",7)) # ordinary End Phase, no effect on other players
-        t.until(lambda:len(peer.games(40))>turns_before,"peer End Phase led to next native turn",30)
+        t.until(lambda:with_chains(lambda:len(peer.games(40))>turns_before),"peer End Phase led to next native turn",30)
         # Same synthetic viewport and EP button mask independently validated by
         # the preceding production-equivalent native AI duel. Wait for the
         # actual host hand and stable interactable EP button, not just a delay.
         import hashlib
         end=time.monotonic()+45;stable=0
         while time.monotonic()<end:
+            t.pump(.05);service_optional_chain()
             img=snap("lan-peer-host-turn2")
             ep=hashlib.sha256(img.crop((803,313,847,327)).tobytes()).hexdigest()
             hand=sum(r>200 and g<65 and b>135 for r,g,b in img.crop((410,495,900,610)).getdata())
             stable=stable+1 if ep=="597e707e344065244aa3afd32d1a1354558baaf5d38ac7dc58f79d425a0a1353" and hand>=38000 else 0
             if stable>=2:break
             time.sleep(1)
-        else:raise AssertionError("Host second-turn native End Phase not visibly ready")
+        else:
+            print("Last native peer message types",[(hex(t),len(m)) for t,m in peer.history[-25:]],"EP hash",ep,"hand pixels",hand,flush=True)
+            raise AssertionError("Host second-turn native End Phase not visibly ready")
         print("PASS remote End Phase reached active Android host turn, hand pixels",hand,flush=True)
         a.shell("input","tap","825","320")
-        t.until(lambda:len(peer.games(11))>first_idle,"native host End Phase returned idle prompt to peer",30)
+        t.until(lambda:with_chains(lambda:len(peer.games(11))>first_idle),"native host End Phase returned idle prompt to peer",30)
         snap("lan-peer-turn3")
         # Legitimate participant surrender ends the authored Single Duel.
         peer.send(0x14)
