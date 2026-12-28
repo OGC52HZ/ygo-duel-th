@@ -4,8 +4,8 @@
 Only disposable API36 emulator, authored card IDs and runner loopback ADB forward.
 Not an Internet duel, physical device, or release acceptance test.
 """
-import argparse, hashlib, pathlib, re, struct, sys, time
-from PIL import Image, ImageChops
+import argparse, hashlib, pathlib, re, struct, subprocess, sys, time
+from PIL import Image, ImageChops, ImageOps
 import android_runtime_smoke as smoke
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"standard_qa"))
 from room_host_probe import Test, join, draw_codes
@@ -171,11 +171,31 @@ def run(serial,out):
         if bb>rr+40 and bb>gg+40:main=tap(562,367,"lan-peer-replay-dismiss-changelog",main)
         names=replays()
         print("Replay directory after relaunch",sorted(names),flush=True)
-        assert names=={n},"Ambiguous replay file list; refuse to load a different recording"
+        assert n in names and names-{n}<={"_LastReplay.yrp","_LastReplay.yrpX"},"Unexpected replay files beyond native autosave and explicit recording"
         assert a.shell(*access,"cat",replaydir+"/"+n).stdout==data,"Replay bytes changed after relaunch"
         # Previously verified original native replay list/selection/load coordinates.
         listing=tap(510,350,"lan-peer-replay-native-list",main,wait=3)
-        selected=tap(330,139,"lan-peer-replay-native-selection",listing,wait=2)
+        # The original source game.cpp pins replay list to (230,130) and
+        # item height 18. Explicit timestamp and two automatic LastReplay
+        # files coexist. OCR each actual native row before selecting; never
+        # assume an alphabetical order or silently use an autosave.
+        expected="".join(c for c in n if c.isdigit())
+        assert len(expected)==14
+        matches=[]
+        for row in range(8):
+            y=130+18*row
+            bg=listing.getpixel((557,y+9))
+            crop=listing.crop((234,y+1,560,y+17))
+            mask=Image.new("L",crop.size)
+            mask.putdata([0 if max(abs(c[j]-bg[j]) for j in range(3))>45 else 255 for c in crop.getdata()])
+            mask=ImageOps.expand(mask.resize((978,48),Image.Resampling.LANCZOS),border=18,fill=255)
+            file=out/f"lan-peer-replay-row{row}-ocr.png";mask.save(file)
+            result=subprocess.run(["tesseract",str(file),"stdout","--psm","7","-c","tessedit_char_whitelist=0123456789-"],capture_output=True,text=True,check=True)
+            digits="".join(c for c in result.stdout if c.isdigit())
+            print("Observed actual replay row",row,repr(digits),flush=True)
+            if digits==expected:matches.append(row)
+        assert len(matches)==1,"Exact timestamped saved replay row not uniquely observed"
+        selected=tap(330,139+18*matches[0],"lan-peer-replay-native-selection",listing,wait=2)
         a.shell("input","tap","740","467")
         deadline=time.monotonic()+40;seen=set()
         turn_hashes={
