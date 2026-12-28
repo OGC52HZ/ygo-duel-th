@@ -2,6 +2,7 @@
 set -euo pipefail
 [[ ${GTO_ANDROID_SDK_TERMS_ACCEPTED:-} == yes ]] || { echo "SDK terms must be accepted by the owner before using this local-only recipe" >&2; exit 2; }
 [[ $# == 1 ]] || { echo "usage: $0 <new-toolchain-dir>" >&2; exit 2; }
+[[ ! -e "$1" ]] || { echo "Refusing existing toolchain directory" >&2; exit 2; }
 mkdir -p "$1"
 cd "$1"
 mkdir -p downloads home sdk/{platforms,build-tools,ndk}
