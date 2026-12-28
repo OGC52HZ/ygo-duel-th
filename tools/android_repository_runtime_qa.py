@@ -95,7 +95,8 @@ def run(serial,out):
         # only if the independent default config proves empty and synthetic.
         assert a.shell(*access,"test","-e",config,check=False).returncode!=0
         print("Optional synthetic user config absent; seeding it, not claiming asset presence")
-    defaults=json.loads(read(work+"/config/configs.json"))
+    packaged_config=read(work+"/config/configs.json")
+    defaults=json.loads(packaged_config)
     assert defaults.get("repos")==[] and defaults.get("servers")==[]
     assert a.shell(*access,"test","-e",path,check=False).returncode!=0
     new={"repos":[{"url":f"git://127.0.0.1:{PORT}/origin.git",
@@ -154,6 +155,48 @@ def run(serial,out):
                 wait_exact("repo-offline-cached",V2,second)
                 assert read(config)==content.encode()
                 print("PASS app-owned user config unchanged, offline retains cached updated data, native UI still renders")
+                # Validate the updated asset-copy policy on this same disposable
+                # fixture. No user device/files: these are authored config and
+                # synthetic packaged data. Previously updated repo stays offline.
+                script=work+"/script"
+                script_hold=work+"/script_gto_qa_hold"
+                immutable=work+"/config/configs.json"
+                altered=json.dumps({**defaults,"gto_fixture_nonpackaged_marker":True})+"\n"
+                def write_scoped(target,payload):
+                    a.shell(*access,"sh","-c",f"printf %s {shlex.quote(payload)} > {shlex.quote(target)}")
+                    assert read(target)==payload.encode()
+                script_bytes=read(script+"/qa_fixture.txt")
+                assert script_bytes, "Missing authored script sentinel"
+                def wait_repair(label):
+                    deadline=time.monotonic()+90
+                    while time.monotonic()<deadline:
+                        if (a.read("files/assets_copied").strip()==b"27"
+                            and read(immutable)==packaged_config
+                            and read(script+"/qa_fixture.txt")==script_bytes):
+                            break
+                        time.sleep(1)
+                    else:raise AssertionError(label+": copy checkpoint or packaged asset bytes absent")
+                    assert read(config)==content.encode(),label+": user repository config overwritten"
+                    assert read(path+"/data/payload.txt")==V2 and ref()==second,label+": cached repository overwritten"
+                    wait_exact(label,V2,second)
+                    print("PASS",label,"checkpoint27 immutable defaults restored; user config and cached repo exact")
+                # Trigger true UPGRADE with an older checkpoint and changed
+                # immutable config, preserving the separate user config.
+                a.shell("am","force-stop",smoke.PKG)
+                write_scoped(immutable,altered)
+                a.shell("run-as",smoke.PKG,"sh","-c","printf 26 > files/assets_copied")
+                assert a.read("files/assets_copied").strip()==b"26"
+                start()
+                wait_repair("repo-upgrade-preservation")
+                # Trigger true REPAIR: current checkpoint with missing required
+                # script directory. Rename only the disposable fixture dir.
+                a.shell("am","force-stop",smoke.PKG)
+                assert a.shell(*access,"test","-e",script_hold,check=False).returncode!=0
+                a.shell(*access,"mv",script,script_hold)
+                assert a.shell(*access,"test","-d",script,check=False).returncode!=0
+                write_scoped(immutable,altered)
+                start()
+                wait_repair("repo-repair-preservation")
                 print("NOT SSH/HTTPS git connection, live service, private pack, physical phone, or release")
             finally:
                 if daemon.poll() is None:
