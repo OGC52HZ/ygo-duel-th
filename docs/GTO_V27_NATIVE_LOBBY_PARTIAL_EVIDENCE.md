@@ -1,0 +1,7 @@
+# Native lobby fixture — 28 December 2026, partial evidence
+
+[Run 52333153744](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52333153744), job 161857105464, source 895182f0b0fff2a52f057502ec46e82c80efbe1f, overall FAILED at locked-room OCR assertion. Evidence artifact 18065169945 independently downloaded, 893,394 bytes SHA-256 `cc9a36776ffa9e82045a8b13b1d97cc49d0fc3918eac996acaa2505be1163a64`; ZIP CRC passed.
+
+Previous GTO title OCR now returned exactly GTO DUEL V27 in CI. Local native lobby actually requested runner-owned `/api/getrooms`, 1,448-byte authored JSON response with three rooms. Default open-only display passed native screenshot OCR. On toggling locked rooms, actual screenshot visibly contains LOCKROOM and OPENROOM, while full-table OCR detected only LOCKROOM (fixture defect, not demonstrated client defect). Independent per-row OCR on same real screenshot with adjacent blank row background as control, foreground RGB distance >65, 6x upsample and character whitelist recognizes LOCKROOM and OPENROOM exactly. On original open-only screen recognizes OPENROOM, other two rows empty (0 foreground pixels). The new row crop is not yet verified for active-room toggle; remaining cases did not run.
+
+No join, no public multiplayer server, no external service, no physical phone or full private APK. All previous runtime stages reached the lobby test, but overall CI remains failed. New fixture will rerun the complete controlled sequence. Release HOLD.
