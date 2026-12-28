@@ -33,9 +33,29 @@ def run(serial,out):
                     f"/data/user/0/{smoke.PKG}/files/EDOPro",f"/data/data/{smoke.PKG}/files/EDOPro")
     path=work+"/"+REPO
     config=work+"/config/user_configs.json"
+    # Android's external app-specific FUSE view can differ for adb shell
+    # and run-as on disposable translated AVDs. Select only the ordinary
+    # debug access mode that can read an actual known authored asset.
+    modes=[("run-as",smoke.PKG), ()]
+    access=None
+    for mode in modes:
+        probe=a.shell(*mode,"cat",work+"/config/strings.conf",check=False)
+        print("fixture access probe",mode or ("adb shell",),"status",probe.returncode,
+              "bytes",len(probe.stdout),"stderr",probe.stderr.decode("utf8","replace")[:160],flush=True)
+        if probe.returncode==0 and b"QA LAN" in probe.stdout:
+            access=mode
+            break
+    assert access is not None, "No permitted debug read of the synthetic scoped assets"
     def read(path):
-        try:return a.read(path)
-        except RuntimeError:return b""
+        r=a.shell(*access,"cat",path,check=False)
+        return r.stdout if r.returncode==0 else b""
+    def ref():
+        found=read(path+"/.git/refs/heads/main").decode().strip()
+        if found:return found
+        for line in read(path+"/.git/packed-refs").decode().splitlines():
+            fields=line.split()
+            if len(fields)==2 and fields[1]=="refs/heads/main":return fields[0]
+        return ""
     def snapshot(label):
         p=out/(label+".png")
         p.write_bytes(a.run("exec-out","screencap","-p").stdout)
@@ -48,7 +68,7 @@ def run(serial,out):
         count=0
         while time.monotonic()<end:
             payload=read(path+"/data/payload.txt")
-            commit=read(path+"/.git/refs/heads/main").decode().strip()
+            commit=ref()
             green=snapshot(label)
             ready=(payload==body and commit==oid and green>150000)
             count=count+1 if ready else 0
@@ -63,14 +83,26 @@ def run(serial,out):
         assert a.native_launch_observed()
     a.shell("am","force-stop",smoke.PKG)
     # Only the existing synthetic fixture's empty test configuration is replaced.
-    old=json.loads(read(config))
-    assert old.get("repos")==[] and old.get("servers")==[]
-    assert not a.shell("run-as",smoke.PKG,"test","-e",path,check=False).returncode==0
+    existing=read(config)
+    probe=a.shell(*access,"ls","-l",config,check=False)
+    print("synthetic user config bytes",len(existing),"ls status",probe.returncode,
+          "stderr",probe.stderr.decode("utf8","replace")[:160],flush=True)
+    if existing:
+        old=json.loads(existing)
+        assert old.get("repos")==[] and old.get("servers")==[]
+    else:
+        # Some fixture variants lack the optional user configuration. Seed
+        # only if the independent default config proves empty and synthetic.
+        assert a.shell(*access,"test","-e",config,check=False).returncode!=0
+        print("Optional synthetic user config absent; seeding it, not claiming asset presence")
+    defaults=json.loads(read(work+"/config/configs.json"))
+    assert defaults.get("repos")==[] and defaults.get("servers")==[]
+    assert a.shell(*access,"test","-e",path,check=False).returncode!=0
     new={"repos":[{"url":f"git://127.0.0.1:{PORT}/origin.git",
                    "repo_path":REPO,"repo_name":"GTO QA Transport",
                    "data_path":"data","should_update":True}],"urls":[],"servers":[]}
     content=json.dumps(new,sort_keys=True)+"\n"
-    a.shell("run-as",smoke.PKG,"sh","-c",f"printf %s {shlex.quote(content)} > {shlex.quote(config)}")
+    a.shell(*access,"sh","-c",f"printf %s {shlex.quote(content)} > {shlex.quote(config)}")
     assert read(config)==content.encode()
     with tempfile.TemporaryDirectory(prefix="gto-repo-fixture-") as tmp:
         base=pathlib.Path(tmp)
