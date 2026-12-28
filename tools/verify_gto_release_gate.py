@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Fail-closed GTO final-package preflight. Evidence must be independently reviewed, not synthesized."""
-import argparse,hashlib,io,json,pathlib,re,sqlite3,subprocess,sys,zipfile
+import argparse,hashlib,io,json,pathlib,re,sqlite3,struct,subprocess,sys,zipfile
 REQUIRED_ANDROID=tuple(f"android_api_{i}" for i in range(28,37))
 REQUIRED_GAME=(
  "startup_storage_repair","thai_menu","thai_card_database","native_core_api","card_effect_registration","real_effect_gameplay",
@@ -49,29 +49,56 @@ def validate_ledger(ledger,digest):
 def validate_native_abi(badging):
  lines=re.findall(r"(?m)^native-code:.*$",badging)
  require(len(lines)==1 and re.fullmatch(r"native-code:\s*'arm64-v8a'\s*",lines[0]),"APK must contain only ARM64 native code")
+def validate_elf64_arm64(data,name):
+ require(len(data)>=64 and data[:7]==b"\x7fELF\x02\x01\x01","invalid ELF64 LE header: "+name)
+ elf_type,machine,version=struct.unpack_from("<HHI",data,16)
+ require((elf_type,machine,version)==(3,183,1),"not AArch64 shared ELF: "+name)
+ offset=struct.unpack_from("<Q",data,32)[0]
+ hdr_size,entry_size,count=struct.unpack_from("<HHH",data,52)
+ require(hdr_size==64 and entry_size==56 and count>0 and offset>=64 and offset+entry_size*count<=len(data),"invalid ELF program headers: "+name)
+ ph=[struct.unpack_from("<IIQQQQQQ",data,offset+entry_size*i) for i in range(count)]
+ loads=[r for r in ph if r[0]==1]
+ require(loads and any(r[1]&1 and r[5]>0 for r in loads),"no executable PT_LOAD: "+name)
+ for _,_,file_offset,vaddr,_,filesz,memsz,align in loads:
+  require(align>=16384 and align&(align-1)==0 and file_offset%align==vaddr%align,"native ELF LOAD not 16KiB compatible: "+name)
+  require(filesz<=memsz and file_offset+filesz<=len(data),"invalid native ELF LOAD bounds: "+name)
+ relro=[r for r in ph if r[0]==0x6474e552]
+ require(relro and all((r[3]+r[6])%16384==0 and r[6]>0 for r in relro),"native ELF RELRO not 16KiB compatible: "+name)
 def validate_native_components(archive):
  prefix="lib/arm64-v8a/"
  libs=[n for n in archive.namelist() if n.startswith("lib/") and n.endswith(".so")]
  require(bool(libs) and all(n.startswith(prefix) and "/" not in n[len(prefix):] for n in libs),"non-ARM64 or misplaced native libraries")
- for name in REQUIRED_NATIVE_COMPONENTS:
-  path=prefix+name
-  require(path in libs and archive.getinfo(path).file_size>0,"missing or empty required native component: "+name)
+ require({prefix+n for n in REQUIRED_NATIVE_COMPONENTS}<=set(libs),"required native component missing")
+ for path in libs:
+  validate_elf64_arm64(archive.read(path),path)
+def validate_relative_path(name):
+ require(bool(name) and not name.startswith("/") and "\\" not in name and all(p not in ("",".","..") for p in name.split("/")),"noncanonical AssetCopy path")
 def validate_resource_manifest(archive):
  names=set(archive.namelist())
- for name in ("assets/index.txt","assets/filelist.txt","assets/update/config/strings.conf","assets/update/config/languages/Thai/strings.conf"):
-  require(name in names and archive.getinfo(name).file_size>0,"missing or empty packaged resource anchor: "+name)
- dirs=archive.read("assets/index.txt").decode("utf-8").splitlines()
- rows=archive.read("assets/filelist.txt").decode("utf-8").splitlines()
- require(len(dirs)==len(set(dirs)) and len(rows)==len(set(rows)),"duplicate AssetCopy declarations")
- require({"config","script","expansions","config/languages/Thai"}<=set(dirs)<=set(rows),"required AssetCopy directories absent")
- declared=set(rows)-set(dirs)
- prefix="assets/defaults/"
- actual={n[len(prefix):] for n in names if n.startswith(prefix) and not n.endswith("/")}
- require(declared==actual,"AssetCopy file list and packaged defaults differ")
- require(REQUIRED_COPY_FILES<=declared,"required startup, database, script or Thai resource missing")
- require(all(archive.getinfo(prefix+n).file_size>0 for n in REQUIRED_COPY_FILES),"required packaged resource empty")
+ variants=(("defaults","index.txt","filelist.txt"),("update","indexu.txt","filelistu.txt"))
+ for variant,index,filelist in variants:
+  prefix="assets/"+variant+"/"
+  for anchor in ("assets/"+index,"assets/"+filelist):
+   require(anchor in names and archive.getinfo(anchor).file_size>0,"missing or empty resource manifest: "+anchor)
+  dirs=archive.read("assets/"+index).decode("utf-8").splitlines()
+  rows=archive.read("assets/"+filelist).decode("utf-8").splitlines()
+  require(len(dirs)==len(set(dirs)) and len(rows)==len(set(rows)),"duplicate AssetCopy declarations")
+  required_dirs={"config","config/languages","config/languages/Thai"}
+  if variant=="defaults":required_dirs|={"script","expansions"}
+  require(required_dirs<=set(dirs)<=set(rows),"required AssetCopy directories absent: "+variant)
+  declared=set(rows)-set(dirs)
+  actual={n[len(prefix):] for n in names if n.startswith(prefix) and not n.endswith("/")}
+  require(declared==actual and not actual&set(dirs),"AssetCopy file list and packaged resources differ: "+variant)
+  dirset=set(dirs)
+  for n in set(rows):
+   validate_relative_path(n)
+   parts=n.split("/")
+   require(all("/".join(parts[:i]) in dirset for i in range(1,len(parts))),"AssetCopy parent directory undeclared: "+variant)
+  required=REQUIRED_COPY_FILES if variant=="defaults" else {"config/strings.conf","config/languages/Thai/strings.conf","config/languages/Thai/cardsTH.cdb"}
+  require(required<=declared,"required startup, database, script or Thai resource missing: "+variant)
+  require(all(archive.getinfo(prefix+n).file_size>0 for n in required),"required packaged resource empty: "+variant)
  thai="config/languages/Thai/strings.conf"
- require(archive.read(prefix+thai)==archive.read("assets/update/"+thai),"Thai menu default/update variants disagree")
+ require(archive.read("assets/defaults/"+thai)==archive.read("assets/update/"+thai),"Thai menu default/update variants disagree")
 def validate_locale_variants(archive):
  cols=["id","name","desc"]+[f"str{i}" for i in range(1,17)]
  rowsets=[]
