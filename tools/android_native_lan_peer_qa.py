@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Normal LAN room interoperability: actual Android native host, independent local QA peer.
+Only disposable API36 emulator, authored card IDs and runner loopback ADB forward.
+Not an Internet duel, physical device, or release acceptance test.
+"""
+import argparse, pathlib, struct, sys, time
+from PIL import Image, ImageChops
+import android_runtime_smoke as smoke
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"standard_qa"))
+from room_host_probe import Test, join, draw_codes
+
+def run(serial,out):
+    out.mkdir(parents=True,exist_ok=True);a=smoke.ADB(serial,False)
+    assert a.text("getprop","sys.boot_completed")=="1" and a.text("getprop","ro.build.version.sdk")=="36"
+    assert a.text("getprop","ro.kernel.qemu")=="1" or a.text("getprop","ro.boot.qemu")=="1"
+    assert a.text("getconf","PAGE_SIZE")=="16384"
+    assert "arm64-v8a" in a.text("getprop","ro.product.cpu.abilist")
+    assert a.exists("files/assets_copied")
+    def snap(label):
+        p=out/(label+".png");p.write_bytes(a.run("exec-out","screencap","-p").stdout)
+        im=Image.open(p).convert("RGB");assert im.size==(1024,640);return im
+    def delta(before,after,box=None):
+        if box:before,after=before.crop(box),after.crop(box)
+        return sum(max(c)>16 for c in ImageChops.difference(before,after).getdata())
+    def tap(x,y,label,prev,wait=2,minimum=1000):
+        a.shell("input","tap",str(x),str(y));time.sleep(wait)
+        img=snap(label)
+        assert delta(prev,img)>minimum,"Native transition missing: "+label
+        return img
+    def wait_delta(before,label,box,minimum=120,seconds=20):
+        end=time.monotonic()+seconds
+        while time.monotonic()<end:
+            img=snap(label)
+            if delta(before,img,box)>minimum:return img
+            time.sleep(1)
+        raise AssertionError("Native peer seat did not visibly change: "+label)
+    t=Test();forwarded=False
+    try:
+        a.launch();assert a.native_launch_observed();time.sleep(5)
+        menu=snap("lan-peer-menu")
+        green=sum(abs(r-76)<=3 and abs(g-158)<=3 and abs(b-114)<=3 for r,g,b in menu.getdata())
+        assert green>200000,"Expected authored native UI missing"
+        r,g,b=menu.getpixel((350,258))
+        if b>r+40 and b>g+40:menu=tap(562,367,"lan-peer-dismiss-changelog",menu)
+        lan=tap(510,280,"lan-peer-lan",menu)
+        host=tap(735,137,"lan-peer-create",lan)
+        room=tap(635,505,"lan-peer-empty-room",host)
+        # The validated AOT native LAN run used the same default 7911.
+        # ADB forwards only a dedicated runner localhost port, no remote service.
+        a.run("forward","--no-rebind","tcp:17911","tcp:7911");forwarded=True
+        peer=t.add("QAREMOTE");peer.send(0x12,join())
+        t.until(lambda:peer.messages(0x12) and peer.messages(0x13),"actual Android native room accepted second player")
+        assert peer.messages(0x13)[-1][0]==1,"Expected second participant, not spectator"
+        seat=(310,221,510,240)
+        joined=wait_delta(room,"lan-peer-joined",seat)
+        print("PASS independent local peer accepted as seat1; native UI second seat changed",delta(room,joined,seat),flush=True)
+        # Exact authored DB has 900000000..900000179. Use the second QA deck's
+        # existing distinct 40 main/5 side ID set, with conventional ready actions.
+        ids=list(range(900000090,900000135))
+        peer.send(2,struct.pack("<"+"I"*(2+len(ids)),40,5,*ids));peer.send(0x22)
+        t.until(lambda:any(m and m[0]==0x19 for m in peer.messages(0x21)),"remote deck accepted and seat1 ready")
+        ready=tap(490,312,"lan-peer-host-ready",snap("lan-peer-remote-ready"),minimum=100)
+        t.until(lambda:any(m and m[0]==0x09 for m in peer.messages(0x21)),"native Android host ready observed by peer")
+        rps=tap(555,412,"lan-peer-rps",ready)
+        t.until(lambda:peer.messages(0x15) and peer.messages(3),"actual remote RPS prompt")
+        peer.send(3,b"\x02")
+        # Same native source and coordinates previously measured in real AOT
+        # duel: host scissors (3) beats peer rock (2), host selects first.
+        first=tap(767,527,"lan-peer-host-rps-choice",rps,wait=4)
+        duel=tap(665,312,"lan-peer-duel",first,wait=4)
+        t.until(lambda:peer.games(4) and len(draw_codes(peer))>=5,"actual native core started duel and drew peer hand",30)
+        assert sum(c!=0 for c in draw_codes(peer))>=5
+        snap("lan-peer-started")
+        print("PASS actual Android-hosted native LAN room, two independent clients, valid decks, RPS and native start/draw",flush=True)
+        print("NOT external internet, physical devices, complete match, or full card data",flush=True)
+    finally:
+        t.close()
+        if forwarded:a.run("forward","--remove","tcp:17911",check=False)
+        a.debug_snapshot("native-lan-peer")
+if __name__=="__main__":
+    p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--out",type=pathlib.Path,required=True);x=p.parse_args()
+    run(x.serial,x.out)
