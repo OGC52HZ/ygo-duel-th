@@ -1,0 +1,7 @@
+# GTO native identity evidence — 28 December 2026
+
+[Run 52327753718](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52327753718), job 161838567141, source f9a685dd8af8e82d463fe3d6d7a11dd7a93e65ae, overall FAILURE only at screenshot OCR assertion after earlier runtime tests. Evidence artifact 18063398721 independently downloaded: 678,915 bytes SHA-256 `35223379a0c712a393bec1801ba5c1c171b00e33bfc1795c563fa6ae2ed54fd2`; ZIP CRC passed.
+
+Native source identity patch passes exact anchors, preserves upstream credits and protocol definition SHA-256 `d5e7d204cfe043dca7fa5dce79d7c3c65aed220f0e2d562dd3fea95e22022a11`. Actual Android 16 translated ARM64 16 KiB native screenshot 01-menu.png visibly renders **GTO DUEL V27**. Independent OCR of the same actual screenshot using a tight crop (373,203,460,218), 6x LANCZOS resize, grayscale threshold below 100, white 30px border, tesseract PSM 7 returned exactly GTO DUEL V27. The original wider gradient crop generated empty OCR; do not misrepresent that CI run as green.
+
+Actual same-run original UI local AI turn 2/4, repo clone/fetch/offline, upgrade and repair all pass in runtime logs. Native About header explicitly identifies unofficial fork with upstream credits and no wire/core version change. Actual About page was not separately rendered. No private resources/public APK, physical phone, complete rights or external online claims. Release remains HOLD.
