@@ -218,6 +218,7 @@ jobs:
           python3 tools/patch_diagnostics.py upstream --source-revision "$(git rev-parse HEAD)"
           python3 tools/patch_picture_import.py upstream
           python3 tools/patch_asset_repair.py upstream
+          python3 tools/patch_gto_native_branding.py upstream | tee qa-evidence/native-branding-source.txt
           python3 tools/patch_dmgx_icon.py android upstream
           mkdir -p "$RUNNER_TEMP/noto-deb" qa-evidence/font upstream/src/main/assets/defaults upstream/src/main/assets/update
           touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
@@ -328,6 +329,15 @@ jobs:
           test "$(adb -s emulator-5554 shell getconf PAGE_SIZE | tr -d '\r')" = 16384
           /usr/bin/python3 -u tools/android_windbot_modern_qa.py run --serial emulator-5554 --api 36 --page 16384 --apk "$RUNNER_TEMP/fixture.apk" --out qa-evidence 2>&1 | tee qa-evidence/modern-ui-runtime.txt
           /usr/bin/python3 -u tools/android_repository_runtime_qa.py --serial emulator-5554 --out qa-evidence 2>&1 | tee qa-evidence/native-repository-runtime.txt
+          command -v tesseract || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends tesseract-ocr)
+          /usr/bin/python3 - <<'PY'
+          from PIL import Image
+          img=Image.open("qa-evidence/01-menu.png").convert("RGB")
+          img.crop((371,200,648,221)).resize((831,63)).save("qa-evidence/native-title-crop.png")
+          PY
+          tesseract qa-evidence/native-title-crop.png stdout --psm 7 2>/dev/null | tee qa-evidence/native-title-ocr.txt
+          grep -Ei 'GTO[[:space:]]+DUEL[[:space:]]+V27' qa-evidence/native-title-ocr.txt
+
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
         uses: actions/upload-artifact@v4
