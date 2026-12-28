@@ -2,7 +2,7 @@ name: GTO V27 native repository runtime (synthetic, NOT release)
 on:
   push:
     branches: [v27-thai-recovery]
-    paths: ['.github/workflows/gto-v27-native-repository-fixture.yml', 'tools/android_repository_runtime_qa.py']
+    paths: ['.github/workflows/gto-v27-native-repository-fixture.yml', 'tools/android_repository_runtime_qa.py', 'tools/android_lobby_local_fixture.py']
   workflow_dispatch:
 permissions:
   contents: read
