@@ -1,0 +1,89 @@
+{
+  "status": "LOCAL_QA_NOT_RELEASE_NOT_DEVICE_TEST",
+  "dependencies": [
+    {
+      "name": "deps/sfAudio/lib/arm64-v8a/libsfaudio.a",
+      "reference_sha256": "e92827abef534ad9abd8310da4ec7421392068d2d8a5fc6a6f927dbb51aa07c9",
+      "actual_sha256": "eadf167cd75b2ffabb6ae0226e26004cc9320b54581e6f8579a41824b8f10ebe",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 300966
+    },
+    {
+      "name": "deps/fmt/lib/arm64-v8a/libfmt.a",
+      "reference_sha256": "0f7994241e4d109d29ebffc397df0103317f99258b6ecde88162739630c0000a",
+      "actual_sha256": "1ff2a181472b4d1b1d804ce6c6162819e2fe081874606744d82640cf2358dba3",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 249138
+    },
+    {
+      "name": "deps/sfAudio/lib/arm64-v8a/libogg.a",
+      "reference_sha256": "ea5644b457a19c20d45e396ebc346ca634b9fd94992dc31b5b53e6f620ab8925",
+      "actual_sha256": "188922cdfb034f5a20d8d99a787dadb381600ae8764ac987657b09a26b9e83d9",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 131010
+    },
+    {
+      "name": "deps/sfAudio/lib/arm64-v8a/libvorbis.a",
+      "reference_sha256": "7ead94bc949b30475cca8e2668284db135db0732349a740eb56577b67cb65854",
+      "actual_sha256": "b946e42daa6baabd8bb3e97d01f0afcd2537646a297ec56b16a9ebc6c3eeb007",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 1048238
+    },
+    {
+      "name": "deps/sfAudio/lib/arm64-v8a/libvorbisfile.a",
+      "reference_sha256": "a7aebdb4fcf14bbcc92992b2aef07fbd0f4b423267bdef31b336d477b87acc87",
+      "actual_sha256": "126f718886dd92742cc3b562b77eb2dd44c6499fac4f65a0e8be1f9f1a652e3a",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 192756
+    },
+    {
+      "name": "deps/sfAudio/lib/arm64-v8a/libFLAC.a",
+      "reference_sha256": "5662b76c1141577f4502b65a4371f5a35c241ff705e3508194639feeb84b472e",
+      "actual_sha256": "9494b37980a07e466a9497454f2d328724ce66c4e3ef51dba1db12a6fb3a7cb1",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 1668598
+    },
+    {
+      "name": "deps/sfAudio/lib/arm64-v8a/libopenal.so",
+      "reference_sha256": "43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8",
+      "actual_sha256": "ca731675b573b4aa937160b80dd68a11e9cbfcd65c6ed565541ea71d19c97fc7",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 13901968
+    },
+    {
+      "name": "deps/irrlicht/lib/arm64-v8a/libIrrlicht.a",
+      "reference_sha256": "fc3e58945cc5e35e0c4ac8535d2028918a4fdb76a7b405349d8c9470b364b37f",
+      "actual_sha256": "6f52108a42869aef04794fb58a1f4009aa88511d48f6474bbae14e260421d46b",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 75463746
+    },
+    {
+      "name": "deps/sqlite3/lib/arm64-v8a/libsqlite.a",
+      "reference_sha256": "3fcbac43e4544642cc5026cd559eefdcdfd6227a0fc799ed2462d54767cf406c",
+      "actual_sha256": "3fcbac43e4544642cc5026cd559eefdcdfd6227a0fc799ed2462d54767cf406c",
+      "verification": "exact-historical-reference",
+      "bytes": 1345418
+    },
+    {
+      "name": "freetype/libft2.a",
+      "reference_sha256": "0b024d61f2ed8ca0f2f72c7057bde8eceb6d17eb8a6aa79797750d501297ae48",
+      "actual_sha256": "9b44e534c7c74f54022a647a71acb83623a9410d1bd0fe805b69fd071e333039",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 7152118
+    },
+    {
+      "name": "libevent/libevent_core.a",
+      "reference_sha256": "66c90e0e522e20326f0b91dcdb72453e8a8d51d1327ec5685a4dccaaf931d0a4",
+      "actual_sha256": "6ae12b724e51f4bc3a97373cae3f34e472a0a200ab51b3996b9c87f3ce9fd247",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 1640464
+    },
+    {
+      "name": "libevent/libevent_pthreads.a",
+      "reference_sha256": "d774d7b0c535210ad9570377c48f834f8521007685c782995139a91c2546c8fb",
+      "actual_sha256": "25d462875263e1beb35a468ea84c55ed3affe2853b1c2d3b36acf7ce52b8c283",
+      "verification": "new-local-independent-repeat-not-historical-runtime",
+      "bytes": 22712
+    }
+  ]
+}
