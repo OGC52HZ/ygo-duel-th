@@ -61,6 +61,7 @@ final class AssetCopyPolicy {
         if (!preserve || !destination.isFile()) return false;
         String path=relativePath.toLowerCase(Locale.ROOT);
         return path.equals("config/system.conf")
+                || path.equals("config/user_configs.json")
                 || path.startsWith("deck/") || path.startsWith("replay/");
     }
 }
@@ -103,14 +104,14 @@ public final class AssetCopyPolicyTest {
         put(mark,"28");yes(AssetCopyPolicy.mode(mark,base,27)==AssetCopyPolicy.Mode.RECOVERY,"future marker");
         for(AssetCopyPolicy.Mode mode: new AssetCopyPolicy.Mode[]{AssetCopyPolicy.Mode.REPAIR,AssetCopyPolicy.Mode.UPGRADE,AssetCopyPolicy.Mode.RECOVERY}){
             boolean preserve=AssetCopyPolicy.preserveExisting(mode);yes(preserve,"preserve "+mode);
-            for(String path:new String[]{"config/system.conf","deck/user.ydk","deck/group/other.ydk","replay/last.yrpX","Replay/other.yrp"}){
+            for(String path:new String[]{"config/system.conf","config/user_configs.json","deck/user.ydk","deck/group/other.ydk","replay/last.yrpX","Replay/other.yrp"}){
                 File dest=f(base,path);put(dest,"existing user bytes");
                 yes(AssetCopyPolicy.keepExisting(preserve,path,dest),"preserve "+path);
                 yes(!AssetCopyPolicy.keepExisting(false,path,dest),"first copy path "+path);
                 Files.delete(dest.toPath());
                 yes(!AssetCopyPolicy.keepExisting(preserve,path,dest),"restore missing "+path);
             }
-            for(String path:new String[]{"script/init.lua","config/strings.conf","deck_backup/foo.ydk","replaybackup/r.yrp","cards.cdb","textures/bg.png","config/system.conf.backup"}){
+            for(String path:new String[]{"script/init.lua","config/configs.json","config/strings.conf","deck_backup/foo.ydk","replaybackup/r.yrp","cards.cdb","textures/bg.png","config/system.conf.backup"}){
                 File dest=f(base,path);put(dest,"immutable old bytes");
                 yes(!AssetCopyPolicy.keepExisting(preserve,path,dest),"refresh "+path);
             }
