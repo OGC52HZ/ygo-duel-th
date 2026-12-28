@@ -2,7 +2,7 @@ name: GTO V27 native repository runtime (synthetic, NOT release)
 on:
   push:
     branches: [v27-thai-recovery]
-    paths: ['.github/workflows/gto-v27-native-repository-fixture.yml', 'tools/android_repository_runtime_qa.py', 'tools/android_lobby_local_fixture.py']
+    paths: ['.github/workflows/gto-v27-native-repository-fixture.yml', 'tools/android_repository_runtime_qa.py', 'tools/android_lobby_local_fixture.py', 'tools/android_native_lan_peer_qa.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -339,6 +339,7 @@ jobs:
           tesseract qa-evidence/native-title-crop.png stdout --psm 7 2>/dev/null | tee qa-evidence/native-title-ocr.txt
           grep -Ei 'GTO[[:space:]]+DUEL[[:space:]]+V27' qa-evidence/native-title-ocr.txt
           /usr/bin/python3 -u tools/android_lobby_local_fixture.py --serial emulator-5554 --out qa-evidence 2>&1 | tee qa-evidence/native-lobby-runtime.txt
+          /usr/bin/python3 -u tools/android_native_lan_peer_qa.py --serial emulator-5554 --out qa-evidence 2>&1 | tee qa-evidence/native-lan-peer-runtime.txt
 
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
