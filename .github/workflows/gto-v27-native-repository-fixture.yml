@@ -331,12 +331,14 @@ jobs:
           /usr/bin/python3 -u tools/android_repository_runtime_qa.py --serial emulator-5554 --out qa-evidence 2>&1 | tee qa-evidence/native-repository-runtime.txt
           command -v tesseract || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends tesseract-ocr)
           /usr/bin/python3 - <<'PY'
-          from PIL import Image
-          img=Image.open("qa-evidence/01-menu.png").convert("RGB")
-          img.crop((371,200,648,221)).resize((831,63)).save("qa-evidence/native-title-crop.png")
+          from PIL import Image,ImageOps
+          img=Image.open("qa-evidence/01-menu.png").convert("L").crop((373,203,460,218))
+          img=img.resize((522,90),Image.Resampling.LANCZOS).point(lambda p: 0 if p<100 else 255)
+          ImageOps.expand(img,border=30,fill=255).save("qa-evidence/native-title-crop.png")
           PY
           tesseract qa-evidence/native-title-crop.png stdout --psm 7 2>/dev/null | tee qa-evidence/native-title-ocr.txt
           grep -Ei 'GTO[[:space:]]+DUEL[[:space:]]+V27' qa-evidence/native-title-ocr.txt
+          /usr/bin/python3 -u tools/android_lobby_local_fixture.py --serial emulator-5554 --out qa-evidence 2>&1 | tee qa-evidence/native-lobby-runtime.txt
 
       - name: Preserve source and build logs only, no native binary or APK
         if: always()
