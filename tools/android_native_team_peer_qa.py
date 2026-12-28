@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Controlled 1v2 and 2v2 original native Android room start with distinct local peers.
+"""Controlled 1v2 and 2v2 original native Android room start and active-seat rotation with distinct local peers.
 Only disposable translated emulator and authored fixture, not free-for-all or public service.
 """
-import argparse, pathlib, re, shlex, struct, sys, time
+import argparse, hashlib, pathlib, re, shlex, struct, sys, time
 from PIL import Image, ImageChops
 import android_runtime_smoke as smoke
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"standard_qa"))
@@ -85,6 +85,53 @@ def run(serial,out):
             snap("team-first-idle")
             assert len(active)==1 and active[0]>=n1 and a.text("pidof",smoke.PKG)
             print("PASS Android native team",n1,n2,"all seats Ready/RPS/core start; first active peer",active[0],flush=True)
+            # Extend startup evidence to actual rotation through every seat.
+            # Peer inputs are conventional local normal-duel End Phase actions.
+            # Host inputs go through its native UI, with interactability checked.
+            cursors={i:0 for i in peers};chains={i:0 for i in peers}
+            visits=[];host_turns=set();last_turn=0
+            deadline=time.monotonic()+105
+            while time.monotonic()<deadline:
+                t.pump(.05)
+                for i,p in peers.items():
+                    prompts=p.games(16)
+                    while chains[i]<len(prompts):
+                        msg=prompts[chains[i]];chains[i]+=1
+                        assert len(msg)>=16 and msg[3]==0 and struct.unpack_from("<I",msg,12)[0]==0,"Unexpected nonempty/forced chain in normal-only fixture"
+                        p.send(1,struct.pack("<i",-1))
+                turns=len(first.games(40))
+                if turns>last_turn:
+                    new=[i for i,p in peers.items() if len(p.games(11))>cursors[i]]
+                    assert len(new)<=1,"More than one active idle prompt in a team duel"
+                    if new:
+                        i=new[0];p=peers[i];cursors[i]+=1
+                        visits.append(i);last_turn=turns
+                        snap(f"turn-{turns}-peer-{i}")
+                        print("Observed actual team turn",turns,"peer seat",i,flush=True)
+                        if set(visits)==set(range(n1+n2)):
+                            # The active conventional peer ends this disposable duel.
+                            p.send(0x14)
+                            t.until(lambda:all(q.games(5) for q in peers.values()),"all team peers receive legitimate duel result",15)
+                            winners={q.games(5)[-1][1] for q in peers.values()}
+                            assert len(winners)==1 and a.text("pidof",smoke.PKG)
+                            snap("team-result")
+                            print("PASS actual Android team rotation",n1,n2,visits,"winner",next(iter(winners)),flush=True)
+                            break
+                        p.send(1,struct.pack("<i",7))
+                    else:
+                        img=snap("team-current")
+                        ep=hashlib.sha256(img.crop((803,313,847,327)).tobytes()).hexdigest()
+                        hand=sum(r>200 and g<65 and b>135 for r,g,b in img.crop((410,495,900,610)).getdata())
+                        if ep=="597e707e344065244aa3afd32d1a1354558baaf5d38ac7dc58f79d425a0a1353" and hand>=38000:
+                            assert turns not in host_turns
+                            host_turns.add(turns);visits.append(0);last_turn=turns
+                            img.save(out/f"{label}-turn-{turns}-host.png")
+                            print("Observed actual team turn",turns,"native host seat 0, hand pixels",hand,flush=True)
+                            a.shell("input","tap","825","320")
+                time.sleep(.2)
+            else:
+                raise AssertionError("Team turn rotation deadline: "+repr((visits,last_turn,len(first.games(40)),cursors,chains)))
+
         finally:
             t.close()
             if forwarded:a.run("forward","--remove","tcp:17911",check=False)
@@ -95,7 +142,7 @@ def run(serial,out):
         scenario(2,2)
     finally:
         a.shell("am","force-stop",smoke.PKG);write_config(original)
-    print("NOT FFA, complete team gameplay, external internet, physical devices, or full database",flush=True)
+    print("NOT FFA, complete competitive team gameplay, external internet, physical devices, or full database",flush=True)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--serial",required=True);p.add_argument("--out",type=pathlib.Path,required=True);x=p.parse_args()
