@@ -73,7 +73,39 @@ def run(serial,out):
         assert sum(c!=0 for c in draw_codes(peer))>=5
         snap("lan-peer-started")
         print("PASS actual Android-hosted native LAN room, two independent clients, valid decks, RPS and native start/draw",flush=True)
-        print("NOT external internet, physical devices, complete match, or full card data",flush=True)
+        # Host selected second in the observed native turn-choice dialog.
+        # The independent runner peer gets the actual first-turn idle prompt.
+        t.until(lambda:peer.games(11),"peer first-turn native idle prompt",30)
+        first_idle=len(peer.games(11))
+        peer_side=peer.games(4)[-1][1]&1
+        turns_before=len(peer.games(40))
+        peer.send(1,struct.pack("<i",7)) # ordinary End Phase, no effect on other players
+        t.until(lambda:len(peer.games(40))>turns_before,"peer End Phase led to next native turn",30)
+        # Same synthetic viewport and EP button mask independently validated by
+        # the preceding production-equivalent native AI duel. Wait for the
+        # actual host hand and stable interactable EP button, not just a delay.
+        import hashlib
+        end=time.monotonic()+45;stable=0
+        while time.monotonic()<end:
+            img=snap("lan-peer-host-turn2")
+            ep=hashlib.sha256(img.crop((803,313,847,327)).tobytes()).hexdigest()
+            hand=sum(r>200 and g<65 and b>135 for r,g,b in img.crop((410,495,900,610)).getdata())
+            stable=stable+1 if ep=="597e707e344065244aa3afd32d1a1354558baaf5d38ac7dc58f79d425a0a1353" and hand>=38000 else 0
+            if stable>=2:break
+            time.sleep(1)
+        else:raise AssertionError("Host second-turn native End Phase not visibly ready")
+        print("PASS remote End Phase reached active Android host turn, hand pixels",hand,flush=True)
+        a.shell("input","tap","825","320")
+        t.until(lambda:len(peer.games(11))>first_idle,"native host End Phase returned idle prompt to peer",30)
+        snap("lan-peer-turn3")
+        # Legitimate participant surrender ends the authored Single Duel.
+        peer.send(0x14)
+        t.until(lambda:peer.games(5),"actual native duel result",15)
+        result=peer.games(5)[-1];assert len(result)>=2 and result[1]==1-peer_side,result.hex()
+        time.sleep(3);snap("lan-peer-result")
+        assert a.text("pidof",smoke.PKG)
+        print("PASS two-way native turn progression and legitimate peer surrender, winner side",result[1],flush=True)
+        print("NOT external internet, physical devices, complete competitive gameplay, or full card data",flush=True)
     finally:
         t.close()
         if forwarded:a.run("forward","--remove","tcp:17911",check=False)
