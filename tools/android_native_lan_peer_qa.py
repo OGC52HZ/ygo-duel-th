@@ -4,7 +4,7 @@
 Only disposable API36 emulator, authored card IDs and runner loopback ADB forward.
 Not an Internet duel, physical device, or release acceptance test.
 """
-import argparse, pathlib, struct, sys, time
+import argparse, hashlib, pathlib, re, struct, sys, time
 from PIL import Image, ImageChops
 import android_runtime_smoke as smoke
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"standard_qa"))
@@ -55,6 +55,11 @@ def run(serial,out):
         seat=(310,221,510,240)
         joined=wait_delta(room,"lan-peer-joined",seat)
         print("PASS independent local peer accepted as seat1; native UI second seat changed",delta(room,joined,seat),flush=True)
+        observer=t.add("QAOBSERVER");observer.send(0x12,join())
+        t.until(lambda:observer.messages(0x13),"actual third connection observer")
+        assert observer.messages(0x13)[-1][0]==7,"Third connection not assigned observer"
+        snap("lan-peer-observer-joined")
+        print("PASS third independent connection has actual observer seat",flush=True)
         # Exact authored DB has 900000000..900000179. Use the second QA deck's
         # existing distinct 40 main/5 side ID set, with conventional ready actions.
         ids=list(range(900000090,900000135))
@@ -71,6 +76,9 @@ def run(serial,out):
         duel=tap(665,312,"lan-peer-duel",first,wait=4)
         t.until(lambda:peer.games(4) and len(draw_codes(peer))>=5,"actual native core started duel and drew peer hand",30)
         assert sum(c!=0 for c in draw_codes(peer))>=5
+        t.until(lambda:observer.games(4) and len(draw_codes(observer))>=10,"observer actual initial concealed draws",20)
+        assert not any(draw_codes(observer)) and not observer.games(11)
+        print("PASS actual observer initial draw IDs concealed and no active-player prompt",flush=True)
         snap("lan-peer-started")
         print("PASS actual Android-hosted native LAN room, two independent clients, valid decks, RPS and native start/draw",flush=True)
         # Host selected second in the observed native turn-choice dialog.
@@ -97,7 +105,6 @@ def run(serial,out):
         # Same synthetic viewport and EP button mask independently validated by
         # the preceding production-equivalent native AI duel. Wait for the
         # actual host hand and stable interactable EP button, not just a delay.
-        import hashlib
         end=time.monotonic()+45;stable=0
         while time.monotonic()<end:
             t.pump(.05);service_optional_chain()
@@ -118,10 +125,41 @@ def run(serial,out):
         peer.send(0x14)
         t.until(lambda:peer.games(5),"actual native duel result",15)
         result=peer.games(5)[-1];assert len(result)>=2 and result[1]==1-peer_side,result.hex()
-        time.sleep(3);snap("lan-peer-result")
+        t.until(lambda:observer.games(5),"observer actual native duel result",15)
+        assert observer.games(5)[-1][1]==result[1] and not any(draw_codes(observer)) and not observer.games(11)
+        print("PASS observer receives exact same winner; all observed hidden draws concealed",flush=True)
+        time.sleep(3);result_screen=snap("lan-peer-result")
         assert a.text("pidof",smoke.PKG)
         print("PASS two-way native turn progression and legitimate peer surrender, winner side",result[1],flush=True)
-        print("NOT external internet, physical devices, complete competitive gameplay, or full card data",flush=True)
+        # Actual previous run shows the native replay-save prompt at the
+        # canonical 510,200..818,320 rectangle. Confirm its rendered blue bar
+        # and white filename field before clicking the observed save button.
+        rr,gg,bb=result_screen.getpixel((520,208))
+        fr,fg,fb=result_screen.getpixel((540,258))
+        assert bb>rr+20 and bb>gg+20 and min(fr,fg,fb)>210,"Actual replay save dialog not observed"
+        work=a.read("files/working_dir").decode().strip()
+        assert work in (f"/storage/emulated/0/Android/data/{smoke.PKG}/files/EDOPro",
+                        f"/data/user/0/{smoke.PKG}/files/EDOPro",f"/data/data/{smoke.PKG}/files/EDOPro")
+        replaydir=work+"/replay";access=None
+        for mode in [("run-as",smoke.PKG),()]:
+            probe=a.shell(*mode,"ls","-1",replaydir,check=False)
+            if probe.returncode==0:access=mode;break
+        assert access is not None,"No permitted access to disposable synthetic replay directory"
+        def replays():
+            return {n for n in a.shell(*access,"ls","-1",replaydir).stdout.decode().splitlines() if re.fullmatch(r"[A-Za-z0-9 _.-]+\.yrp[xX]?",n)}
+        before=replays()
+        a.shell("input","tap","615","292")
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline:
+            new=replays()-before
+            if new:break
+            time.sleep(1)
+        assert len(new)==1,"Expected one new native replay file"
+        n=next(iter(new));data=a.shell(*access,"cat",replaydir+"/"+n).stdout
+        assert len(data)>32 and data[:4] in (b"yrp1",b"yrpX"),"Replay header or size invalid"
+        snap("lan-peer-replay-saved")
+        print("PASS actual replay save file",n,"bytes",len(data),"SHA256",hashlib.sha256(data).hexdigest(),flush=True)
+        print("NOT external internet, physical devices, replay playback, complete competitive gameplay, or full card data",flush=True)
     finally:
         t.close()
         if forwarded:a.run("forward","--remove","tcp:17911",check=False)
