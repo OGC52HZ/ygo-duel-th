@@ -1,0 +1,134 @@
+name: GTO V27 local synthetic transport runtime (standalone, NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-transport-local-fixture.yml', 'tests/gto_transport_local_fixture.c']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: openssl-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libgit2/libgit2
+          ref: 22ebbe6b04048de51b74d4735de48503f9f3a7b6
+          path: libgit2-source
+          persist-credentials: false
+      - name: Rebuild exact source candidates and standalone Android witness
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --install "ndk;28.2.13676358" "emulator" "system-images;android-36;google_apis_ps16k;x86_64" || test -f "$ANDROID_HOME/system-images/android-36/google_apis_ps16k/x86_64/system.img"
+          export SOURCE_DATE_EPOCH="$(git -C openssl-source show -s --format=%ct HEAD)"
+          bash tools/build_gto_openssl_candidate.sh openssl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl" > evidence/openssl.log 2>&1
+          bash tools/build_gto_ssh_transport_candidate.sh "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" libgit2-source "$RUNNER_TEMP/gto-ssh" > evidence/ssh-git.log 2>&1
+          curl -fsSL --retry 3 https://curl.se/download/curl-8.24.0.tar.xz -o "$RUNNER_TEMP/curl-8.24.0.tar.xz"
+          bash tools/build_gto_curl_candidate.sh "$RUNNER_TEMP/curl-8.24.0.tar.xz" "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" "$RUNNER_TEMP/gto-curl" > evidence/curl.log 2>&1
+          llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          c="$RUNNER_TEMP/gto-curl/prefix"; g="$RUNNER_TEMP/gto-ssh/git-prefix"; s="$RUNNER_TEMP/gto-ssh/ssh-prefix"; o="$RUNNER_TEMP/gto-openssl/prefix"
+          sha256sum "$c/lib/libcurl.a" "$g/lib/libgit2.a" "$s/lib/libssh2.a" "$o/lib/libssl.a" "$o/lib/libcrypto.a" | tee evidence/dependency-sha.txt
+          "$llvm/aarch64-linux-android28-clang" -O2 -Wall -Wextra -Wl,-z,max-page-size=16384,-z,common-page-size=16384 -I"$c/include" -I"$g/include" tests/gto_transport_local_fixture.c "$c/lib/libcurl.a" "$g/lib/libgit2.a" "$s/lib/libssh2.a" "$o/lib/libssl.a" "$o/lib/libcrypto.a" -lz -ldl -lm -o "$RUNNER_TEMP/gto-fixture"
+          "$llvm/llvm-readelf" -h -l "$RUNNER_TEMP/gto-fixture" | tee evidence/witness-elf.txt
+          sha256sum "$RUNNER_TEMP/gto-fixture" >> evidence/dependency-sha.txt
+      - name: Exercise ordinary local Git clone/fetch and HTTP/HTTPS fixture
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/gto-fixture-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          echo no | "$sdk/avdmanager" create avd --force --name GTO_TRANSPORT_FIXTURE --package "system-images;android-36;google_apis_ps16k;x86_64" --path "$ANDROID_AVD_HOME/GTO_TRANSPORT_FIXTURE.avd"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -avd GTO_TRANSPORT_FIXTURE -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emu=$!
+          cleanup() { grep -E "^ERROR |^FATAL |Boot completed" "$RUNNER_TEMP/emulator.log" > "$GITHUB_WORKSPACE/evidence/emulator-status.txt" || true; adb -s emulator-5554 emu kill || true; kill "$emu" ${server:-} 2>/dev/null || true; }
+          trap cleanup EXIT
+          timeout 240 adb -s emulator-5554 wait-for-device
+          for i in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          a() { adb -s emulator-5554 "$@"; }
+          test "$(a shell getprop sys.boot_completed | tr -d '\r')" = 1
+          { a shell getprop ro.build.version.sdk; a shell getprop ro.product.cpu.abilist; a shell getconf PAGE_SIZE; } | tee evidence/android.txt
+          test "$(a shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+          q="$RUNNER_TEMP/transport-fixture"; mkdir -p "$q"
+          cd "$q"
+          git init -b main repo
+          git -C repo config user.name 'Synthetic CI'
+          git -C repo config user.email 'synthetic@example.invalid'
+          printf 'original fixture v1\n' > repo/data.txt
+          git -C repo add data.txt
+          git -C repo commit -m 'synthetic first'
+          first="$(git -C repo rev-parse HEAD)"
+          git clone --bare repo origin.git
+          tar -cf origin-v1.tar origin.git
+          printf 'original fixture v2\n' > repo/data.txt
+          git -C repo commit -am 'synthetic second'
+          second="$(git -C repo rev-parse HEAD)"
+          git -C repo push "$q/origin.git" main
+          tar -cf origin-v2.tar origin.git
+          printf '%s\n%s\n' "$first" "$second" > "$GITHUB_WORKSPACE/evidence/expected-refs.txt"
+          dev=/data/local/tmp/gto-transport-fixture
+          a shell "mkdir -p $dev"
+          a push "$RUNNER_TEMP/gto-fixture" "$dev/witness"
+          a push origin-v1.tar "$dev/first.tar"
+          a push origin-v2.tar "$dev/second.tar"
+          a shell "cd $dev && chmod 755 witness && tar -xf first.tar"
+          a shell "$dev/witness clone file://$dev/origin.git $dev/clone $first" | tee "$GITHUB_WORKSPACE/evidence/clone.txt"
+          a shell "cd $dev && rm -rf origin.git && tar -xf second.tar"
+          a shell "$dev/witness fetch $dev/clone $second" | tee "$GITHUB_WORKSPACE/evidence/fetch.txt"
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=GTO Synthetic Test CA' -addext 'basicConstraints=critical,CA:TRUE' -keyout ca.key -out ca.crt > /dev/null 2>&1
+          openssl req -new -newkey rsa:2048 -nodes -subj '/CN=127.0.0.1' -keyout server.key -out server.csr > /dev/null 2>&1
+          printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > extensions.conf
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 1 -extfile extensions.conf -out server.crt
+          a push ca.crt "$dev/ca.crt"
+          python3 -u - <<'PY' > "$GITHUB_WORKSPACE/evidence/http-server.txt" 2>&1 &
+          import http.server, ssl, threading
+          class Handler(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path != '/payload':
+                      self.send_error(404); return
+                  body = b'GTO_SYNTHETIC_TRANSPORT_OK\n'
+                  self.send_response(200); self.send_header('Content-Length', str(len(body)))
+                  self.end_headers(); self.wfile.write(body)
+          plain = http.server.HTTPServer(('127.0.0.1',18080), Handler)
+          secure = http.server.HTTPServer(('127.0.0.1',18443), Handler)
+          context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain('server.crt','server.key')
+          secure.socket = context.wrap_socket(secure.socket, server_side=True)
+          threading.Thread(target=plain.serve_forever, daemon=True).start()
+          secure.serve_forever()
+          PY
+          server=$!
+          sleep 2
+          kill -0 "$server"
+          a reverse tcp:18080 tcp:18080
+          a reverse tcp:18443 tcp:18443
+          a shell "$dev/witness http $dev/ca.crt" | tee "$GITHUB_WORKSPACE/evidence/http-client.txt"
+          echo 'PASS standalone synthetic file Git clone/fetch and verified HTTP/HTTPS; no app UI, SSH connection, physical phone, private data or release' | tee "$GITHUB_WORKSPACE/evidence/scope.txt"
+      - name: Preserve logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-standalone-local-transport-EVIDENCE-ONLY
+          path: evidence/
+          retention-days: 2
+          if-no-files-found: warn
