@@ -66,14 +66,14 @@ def run(serial,out):
     def ocr(img,name):
         # The observed native table has 27px rows and the authored room note
         # column begins x642. OCR each actual note independently, using the
-        # adjacent blank cell background as the color control. The old full
+        # adjacent blank cell background as the color control (including the lower-contrast started row). The old full
         # table crop conflated adjacent rows despite correct rendering.
         texts=[]
         for row in range(3):
             y=150+27*row
             bg=img.getpixel((740,y+12))
             crop=img.crop((645,y+1,730,y+24))
-            pixels=[0 if max(abs(c[j]-bg[j]) for j in range(3))>65 else 255 for c in crop.getdata()]
+            pixels=[0 if max(abs(c[j]-bg[j]) for j in range(3))>50 else 255 for c in crop.getdata()]
             foreground=pixels.count(0)
             if foreground<10:
                 texts.append(f"row {row}: empty ({foreground} pixels)")
