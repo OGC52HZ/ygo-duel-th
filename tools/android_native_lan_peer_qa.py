@@ -159,7 +159,44 @@ def run(serial,out):
         assert len(data)>32 and data[:4] in (b"yrp1",b"yrpX"),"Replay header or size invalid"
         snap("lan-peer-replay-saved")
         print("PASS actual replay save file",n,"bytes",len(data),"SHA256",hashlib.sha256(data).hexdigest(),flush=True)
-        print("NOT external internet, physical devices, replay playback, complete competitive gameplay, or full card data",flush=True)
+        # Reopen the actual saved LAN replay after a cold native relaunch.
+        # No copied/generated substitute replay; do not pick an ambiguous entry.
+        t.close()
+        a.run("forward","--remove","tcp:17911",check=False);forwarded=False
+        a.launch();assert a.native_launch_observed();time.sleep(7)
+        main=snap("lan-peer-replay-restart-menu")
+        green=sum(abs(r-76)<=3 and abs(g-158)<=3 and abs(b-114)<=3 for r,g,b in main.getdata())
+        assert green>200000,"Native menu not visible after replay save/relaunch"
+        rr,gg,bb=main.getpixel((350,258))
+        if bb>rr+40 and bb>gg+40:main=tap(562,367,"lan-peer-replay-dismiss-changelog",main)
+        names=replays()
+        print("Replay directory after relaunch",sorted(names),flush=True)
+        assert names=={n},"Ambiguous replay file list; refuse to load a different recording"
+        assert a.shell(*access,"cat",replaydir+"/"+n).stdout==data,"Replay bytes changed after relaunch"
+        # Previously verified original native replay list/selection/load coordinates.
+        listing=tap(510,350,"lan-peer-replay-native-list",main,wait=3)
+        selected=tap(330,139,"lan-peer-replay-native-selection",listing,wait=2)
+        a.shell("input","tap","740","467")
+        deadline=time.monotonic()+40;seen=set()
+        turn_hashes={
+            "53221e02ba807c89e574dcc3e647db225dc0ca5e161b21141d79615dbe8a8294":1,
+            "faf076a52017d2f9de69289b76c0ffebdfaca40792ab0821fd45b61e01e28999":2,
+            "afeecdb90b3fd4f92d72ed8be64a586304a41ce6d518b9c5bff5650c7ee77519":3}
+        while time.monotonic()<deadline:
+            board=snap("lan-peer-replay-playback")
+            lp=hashlib.sha256(bytes(r>180 and g>180 and b<100 for r,g,b in board.crop((456,12,505,29)).getdata())).hexdigest()
+            turn=hashlib.sha256(bytes(r<65 and g>125 and b>130 and b>r+50 for r,g,b in board.crop((640,15,680,61)).getdata())).hexdigest()
+            if lp=="5c1c75412919f3f48714ea02a5ccfcb981eb38d3d50b0989382433eaf3435086" and turn in turn_hashes:
+                num=turn_hashes[turn]
+                if num not in seen:
+                    seen.add(num);board.save(out/f"lan-peer-replay-turn{num}.png")
+                    print("Observed actual saved replay turn",num,flush=True)
+                if len(seen)>=2 and 3 in seen:break
+            time.sleep(.15)
+        assert len(seen)>=2 and 3 in seen,"Native replay playback did not show recorded turn progression: "+str(seen)
+        assert a.shell(*access,"cat",replaydir+"/"+n).stdout==data and a.text("pidof",smoke.PKG)
+        print("PASS exact native LAN replay reopened and rendered recorded turns",sorted(seen),"SHA256",hashlib.sha256(data).hexdigest(),flush=True)
+        print("NOT external internet, physical devices, complete competitive gameplay, or full card data",flush=True)
     finally:
         t.close()
         if forwarded:a.run("forward","--remove","tcp:17911",check=False)
