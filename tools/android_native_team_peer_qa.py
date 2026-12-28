@@ -3,7 +3,7 @@
 """Controlled 1v2 and 2v2 original native Android room start and active-seat rotation with distinct local peers.
 Only disposable translated emulator and authored fixture, not free-for-all or public service.
 """
-import argparse, hashlib, pathlib, re, shlex, struct, sys, time
+import argparse, hashlib, pathlib, re, shlex, struct, subprocess, sys, time
 from PIL import Image, ImageChops
 import android_runtime_smoke as smoke
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"standard_qa"))
@@ -29,8 +29,8 @@ def run(serial,out):
     def write_config(data):
         a.shell(*access,"sh","-c",f"printf %s {shlex.quote(data)} > {shlex.quote(config)}")
         assert a.shell(*access,"cat",config).stdout.decode()==data
-    def scenario(n1,n2):
-        label=f"native-team-{n1}v{n2}"
+    def scenario(n1,n2,best_of=1):
+        label="native-match-2-0" if best_of==3 else f"native-team-{n1}v{n2}"
         def snap(stage):
             p=out/f"{label}-{stage}.png";p.write_bytes(a.run("exec-out","screencap","-p").stdout)
             im=Image.open(p).convert("RGB");assert im.size==(1024,640);return im
@@ -42,7 +42,7 @@ def run(serial,out):
         # These are pinned game_config.inl's native editable defaults, not a
         # patch to engine logic or production config. Other QA settings preserved.
         filtered=re.sub(r"(?m)^\s*(team1count|team2count|bestOf)\s*=.*$","",original)
-        write_config(filtered+f"\nteam1count = {n1}\nteam2count = {n2}\nbestOf = 1\n")
+        write_config(filtered+f"\nteam1count = {n1}\nteam2count = {n2}\nbestOf = {best_of}\n")
         t=Test();forwarded=False
         try:
             a.launch();assert a.native_launch_observed();time.sleep(6)
@@ -59,7 +59,7 @@ def run(serial,out):
                 p=t.add(f"QATEAM{index}");p.send(0x12,join())
                 t.until(lambda:p.messages(0x12) and p.messages(0x13),"actual native team join")
                 info=HostInfo.from_buffer_copy(p.messages(0x12)[-1])
-                assert (info.team1,info.team2,info.best_of,info.start_lp)==(n1,n2,1,8000),"Wrong actual native team configuration"
+                assert (info.team1,info.team2,info.best_of,info.start_lp)==(n1,n2,best_of,8000),"Wrong actual native team configuration"
                 seat=p.messages(0x13)[-1][0]&15
                 assert seat==index and seat not in peers,"Unexpected native seat assignment"
                 peers[seat]=p
@@ -85,6 +85,53 @@ def run(serial,out):
             snap("team-first-idle")
             assert len(active)==1 and active[0]>=n1 and a.text("pidof",smoke.PKG)
             print("PASS Android native team",n1,n2,"all seats Ready/RPS/core start; first active peer",active[0],flush=True)
+            if best_of==3:
+                # Match round loser uses standard side-deck submission; Android
+                # host confirms its unchanged deck through the native Side OK.
+                p=peers[1]
+                own_side=p.games(4)[-1][1]&1
+                p.send(0x14)
+                t.until(lambda:p.games(5) and p.messages(7),"first match result and actual change-side packet",30)
+                assert p.games(5)[-1][1]==1-own_side
+                print("PASS native match first round result and side transition",flush=True)
+                # The local host may receive the actual per-round replay prompt.
+                # Accept only the known blue bar + white field at the native
+                # save dialog; otherwise look for the native Side OK title.
+                deadline=time.monotonic()+45;replay_saved=False
+                while time.monotonic()<deadline:
+                    t.pump(.05);img=snap("side-screen")
+                    rr,gg,bb=img.getpixel((520,208))
+                    fr,fg,fb=img.getpixel((540,258))
+                    if not replay_saved and bb>rr+20 and bb>gg+20 and min(fr,fg,fb)>210:
+                        a.shell("input","tap","615","292");replay_saved=True;time.sleep(2);continue
+                    crop=img.crop((510,40,820,80)).resize((1240,160),Image.Resampling.LANCZOS)
+                    path=out/f"{label}-side-button-ocr.png";crop.save(path)
+                    ocr=subprocess.run(["tesseract",str(path),"stdout","--psm","7"],capture_output=True,text=True,check=True).stdout
+                    if "1334" in ocr:break
+                    time.sleep(.8)
+                else:
+                    raise AssertionError("Native Side OK label not observed: "+repr(ocr))
+                print("Observed native Side OK label",repr(ocr.strip()),flush=True)
+                # Exact same authored 45-card pool, switch one main and side card.
+                ids=list(range(900000045,900000090));ids[0],ids[40]=ids[40],ids[0]
+                choices=len(p.messages(4));ready_before=len(p.messages(0x15))
+                p.send(2,struct.pack("<"+"I"*(2+len(ids)),40,5,*ids))
+                t.until(lambda:len(p.messages(0x15))>ready_before,"peer side submission accepted")
+                assert len(p.messages(4))==choices,"Turn-choice before native host side confirmation"
+                a.shell("input","tap","665","60")
+                t.until(lambda:len(p.messages(4))>choices,"native Side OK confirmed; preceding loser gets turn choice",30)
+                snap("after-host-side-ready")
+                idle_before=len(p.games(11));p.send(4,bytes([1]))
+                t.until(lambda:len(p.games(4))==2 and len(p.games(11))>idle_before,"actual second match duel starts",30)
+                snap("second-duel")
+                side=p.games(4)[-1][1]&1
+                p.send(0x14)
+                t.until(lambda:len(p.games(5))==2 and p.messages(0xf1),"native match ends after second win",30)
+                assert p.games(5)[-1][1]==1-side and len(p.messages(7))==1 and a.text("pidof",smoke.PKG)
+                time.sleep(2);snap("final-match-result")
+                print("PASS actual Android native best-of-three 2-0; native Side OK, peer legal same-pool exchange, two actual starts/results and final rematch state",flush=True)
+                return
+
             # Extend startup evidence to actual rotation through every seat.
             # Peer inputs are conventional local normal-duel End Phase actions.
             # Host inputs go through its native UI, with interactability checked.
@@ -140,6 +187,7 @@ def run(serial,out):
     try:
         scenario(1,2)
         scenario(2,2)
+        scenario(1,1,3)
     finally:
         a.shell("am","force-stop",smoke.PKG);write_config(original)
     print("NOT FFA, complete competitive team gameplay, external internet, physical devices, or full database",flush=True)
