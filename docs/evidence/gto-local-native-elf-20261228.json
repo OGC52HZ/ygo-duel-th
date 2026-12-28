@@ -1,0 +1,103 @@
+{
+  "scope": "LOCAL_QA_STATIC_NOT_RUNTIME",
+  "native": {
+    "libEDOProClient.so": {
+      "sha256": "40104f72f9979616df47bd31f07b61dfb6b221b46a742029b180cad5f86681d4",
+      "bytes": 84811944,
+      "load_align": [
+        16384,
+        16384,
+        16384
+      ],
+      "relro_end": [
+        15040512
+      ]
+    },
+    "libassetcopier.so": {
+      "sha256": "cdff921dcc5cbbce9791cf42b8cfb48f82d5647c49c939daf5a69dea9d0d3697",
+      "bytes": 36720,
+      "load_align": [
+        16384,
+        16384
+      ],
+      "relro_end": [
+        32768
+      ]
+    },
+    "libdmgx_ffa.so": {
+      "sha256": "fb1e089bcc999cb4ad7da00ed41d2da3cd7e933bfd5cd1d5e0fc0bbea471d8f5",
+      "bytes": 5778992,
+      "load_align": [
+        16384,
+        16384,
+        16384,
+        16384
+      ],
+      "relro_end": [
+        1982464
+      ]
+    },
+    "libdmgx_wb_bridge.so": {
+      "sha256": "4fc1e41735b7aa079d4f7c711a4d762bbd65ba9653beef1e5d9ed94dcb07c3fd",
+      "bytes": 7560,
+      "load_align": [
+        16384,
+        16384,
+        16384,
+        16384
+      ],
+      "relro_end": [
+        49152
+      ]
+    },
+    "libe_sqlite3.so": {
+      "sha256": "a578840c80adc0f319f05bef43f798ebe0b38bcb3e9526f925f700e16f5b1d9b",
+      "bytes": 1783912,
+      "load_align": [
+        16384,
+        16384,
+        16384
+      ],
+      "relro_end": [
+        1785856
+      ]
+    },
+    "libocgcore.so": {
+      "sha256": "85babff5e0ab94e4ff5f5b27b84e925f2e0b8610b1aca7128b71415ce59620ce",
+      "bytes": 30229688,
+      "load_align": [
+        16384,
+        16384,
+        16384
+      ],
+      "relro_end": [
+        1638400
+      ]
+    },
+    "libopenal.so": {
+      "sha256": "ca731675b573b4aa937160b80dd68a11e9cbfcd65c6ed565541ea71d19c97fc7",
+      "bytes": 13901968,
+      "load_align": [
+        16384,
+        16384,
+        16384
+      ],
+      "relro_end": [
+        2064384
+      ]
+    },
+    "libwindbotaot.so": {
+      "sha256": "71b5808662aa2982cc54b80acec3f3d1f482ec8f451c4c91e279383016c89872",
+      "bytes": 8124256,
+      "load_align": [
+        16384,
+        16384,
+        16384,
+        16384
+      ],
+      "relro_end": [
+        8093696
+      ]
+    }
+  }
+}
