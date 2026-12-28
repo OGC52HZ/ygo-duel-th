@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit regression for acceptance logic; never creates a real release ledger or APK."""
-import copy,io,pathlib,sqlite3,sys,unittest,zipfile
+import copy,io,pathlib,sqlite3,struct,sys,unittest,zipfile
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"tools"))
 import verify_gto_release_gate as gate
 
@@ -27,17 +27,44 @@ class ReleaseGateTest(unittest.TestCase):
         gate.validate_native_abi("native-code: 'arm64-v8a' ")
         for wrong in ("native-code: 'arm64-v8a' 'x86_64'","native-code: 'x86_64'",""):
             with self.subTest(wrong=wrong),self.assertRaises(ValueError):gate.validate_native_abi(wrong)
+    @staticmethod
+    def synthetic_elf():
+        # Artificial header-only structure; not valid executable code or a real release library.
+        b=bytearray(256)
+        b[:7]=b"\x7fELF\x02\x01\x01"
+        struct.pack_into("<HHI",b,16,3,183,1)
+        struct.pack_into("<Q",b,32,64)
+        struct.pack_into("<HHH",b,52,64,56,2)
+        struct.pack_into("<IIQQQQQQ",b,64,1,5,0,0,0,len(b),len(b),16384)
+        struct.pack_into("<IIQQQQQQ",b,120,0x6474e552,4,0,0,0,0,16384,1)
+        return bytes(b)
+    def test_native_elf_false_passes(self):
+        valid=self.synthetic_elf()
+        gate.validate_elf64_arm64(valid,"synthetic-header")
+        with self.assertRaises(ValueError):gate.validate_elf64_arm64(b"not an ELF","unit")
+        for label,offset,fmt,value in (
+            ("class32",4,"<B",1),("big endian",5,"<B",2),("wrong machine",18,"<H",62),
+            ("not dynamic",16,"<H",2),("header overflow",32,"<Q",900),("program entry size",54,"<H",48),
+            ("bad alignment",112,"<Q",4096),("non-power-of-two alignment",112,"<Q",24576),
+            ("noncongruent",80,"<Q",1),("filesz overflow",96,"<Q",500),
+            ("non-executable",68,"<I",4),("RELRO end",160,"<Q",16383)):
+            with self.subTest(label=label),self.assertRaises(ValueError):
+                b=bytearray(valid);struct.pack_into(fmt,b,offset,value)
+                gate.validate_elf64_arm64(bytes(b),"unit")
     def test_packaged_components_and_resource_manifest(self):
         prefix="assets/defaults/"
-        native={"lib/arm64-v8a/"+n:b"synthetic-placeholder-not-ELF" for n in gate.REQUIRED_NATIVE_COMPONENTS}
+        native={"lib/arm64-v8a/"+n:self.synthetic_elf() for n in gate.REQUIRED_NATIVE_COMPONENTS}
         copyfiles={n:b"unit-test-only" for n in gate.REQUIRED_COPY_FILES}
-        dirs={"config","script","expansions","config/languages/Thai"}
+        dirs={"config","script","expansions","config/languages","config/languages/Thai"}
+        update_dirs=dirs-{"script","expansions"}
+        update_files={n:copyfiles[n] for n in ("config/strings.conf","config/languages/Thai/strings.conf","config/languages/Thai/cardsTH.cdb")}
         rows=sorted(dirs|set(copyfiles))
         entries={**native,**{prefix+n:v for n,v in copyfiles.items()},
                  "assets/index.txt":("\n".join(sorted(dirs))+"\n").encode(),
                  "assets/filelist.txt":("\n".join(rows)+"\n").encode(),
-                 "assets/update/config/strings.conf":b"unit-test-only",
-                 "assets/update/config/languages/Thai/strings.conf":b"unit-test-only"}
+                 "assets/indexu.txt":("\n".join(sorted(update_dirs))+"\n").encode(),
+                 "assets/filelistu.txt":("\n".join(sorted(update_dirs|set(update_files)))+"\n").encode(),
+                 **{"assets/update/"+n:v for n,v in update_files.items()}}
         def validate(e):
             f=io.BytesIO()
             with zipfile.ZipFile(f,"w") as z:
@@ -46,7 +73,7 @@ class ReleaseGateTest(unittest.TestCase):
                 gate.validate_native_components(z)
                 gate.validate_resource_manifest(z)
         validate(entries)
-        for name in list(native)+[prefix+"script/utility.lua","assets/filelist.txt","assets/update/config/languages/Thai/strings.conf"]:
+        for name in list(native)+[prefix+"script/utility.lua","assets/filelist.txt","assets/update/config/languages/Thai/strings.conf","assets/indexu.txt","assets/filelistu.txt","assets/update/config/languages/Thai/cardsTH.cdb"]:
             with self.subTest(missing=name),self.assertRaises(ValueError):
                 v=dict(entries);del v[name];validate(v)
         for name,data in (("lib/arm64-v8a/libocgcore.so",b""),
@@ -55,9 +82,19 @@ class ReleaseGateTest(unittest.TestCase):
                           (prefix+"script/undeclared.lua",b"unit-test-only"),
                           ("assets/filelist.txt",entries["assets/filelist.txt"]+b"script/utility.lua\n"),
                           ("assets/index.txt",entries["assets/index.txt"]+b"script\n"),
-                          ("assets/update/config/languages/Thai/strings.conf",b"different")):
+                          ("assets/update/config/languages/Thai/strings.conf",b"different"),
+                          ("assets/update/config/extra.txt",b"undeclared"),
+                          ("assets/filelistu.txt",entries["assets/filelistu.txt"]+b"config/strings.conf\n"),
+                          ("assets/indexu.txt",entries["assets/indexu.txt"].replace(b"config/languages\n",b"")),
+                          ("assets/index.txt",entries["assets/index.txt"].replace(b"config/languages\n",b"")),
+                          ("lib/arm64-v8a/extra.so",b"invalid ELF")):
             with self.subTest(modified=name),self.assertRaises(ValueError):
                 v=dict(entries);v[name]=data;validate(v)
+    def test_manifest_paths(self):
+        gate.validate_relative_path("config/languages/Thai/strings.conf")
+        for name in ("","/config","config//strings.conf","config/./strings.conf","config/../strings.conf","config\\strings.conf"):
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                gate.validate_relative_path(name)
     def test_locale_exact_rows(self):
         db=sqlite3.connect(":memory:")
         try:
