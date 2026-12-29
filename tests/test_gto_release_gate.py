@@ -23,6 +23,24 @@ class ReleaseGateTest(unittest.TestCase):
             with self.subTest(key=key,kind=kind):
                 variant=copy.deepcopy(ledger);variant["cases"][key]["environment"]=kind
                 with self.assertRaises(ValueError):gate.validate_ledger(variant,digest)
+    def test_package_display(self):
+        package="package: name='io.github.ogc52hz.dmgxduel' versionCode='27'"
+        label="application-label:'GTO DUEL V27'"
+        gate.validate_package_display(package+"\n"+label+"\napplication-label-th:'GTO DUEL V27'")
+        for bad in (
+            package+"\napplication-label:'DMGX DUEL V27'",
+            package+"\napplication-label:'GTO DUEL'",
+            package+"\napplication-label:'GTO DUEL V270'",
+            package+"\napplication-label:'GTO DUEL V27' extra",
+            package+"\napplication-label-th:'GTO DUEL V27'",
+            package.replace("dmgxduel'","dmgxduel.other'")+"\n"+label,
+            package+"\n"+package+"\n"+label,
+            package+"\n"+label+"\napplication-label:'Other'",
+            "unrelated "+package+"\n"+label,
+            package+"\nunrelated "+label,
+        ):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                gate.validate_package_display(bad)
     def test_arm64_only(self):
         gate.validate_native_abi("native-code: 'arm64-v8a' ")
         for wrong in ("native-code: 'arm64-v8a' 'x86_64'","native-code: 'x86_64'",""):
