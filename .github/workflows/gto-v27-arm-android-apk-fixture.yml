@@ -144,20 +144,38 @@ jobs:
           ref: 22ebbe6b04048de51b74d4735de48503f9f3a7b6
           path: libgit2-source
           persist-credentials: false
-      - name: Build signed authored fixture from pinned source and official x64 tools on ARM host
+      - name: Build same-run synthetic APK using verified newer QEMU and native ARM .NET
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = aarch64
           mkdir -p qa-evidence "$RUNNER_TEMP/gto-x64-build"
+          hostbuild="$RUNNER_TEMP/gto-x64-build"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support
           sudo update-binfmts --enable qemu-x86_64
+          qemu-x86_64-static --version
+          # Checksum from the release asset page. Install only x86_64 interpreter on this disposable ARM runner.
+          curl -fsSL --retry 2 'https://github.com/tonistiigi/binfmt/releases/download/deploy%2Fv10.2.3-68/qemu_v10.2.3_linux-arm64.tar.gz' -o "$RUNNER_TEMP/qemu-new.tar.gz"
+          echo "ca19f8d202b977904f70fa6464b5ef9439740951d40f89730d2f2981f853bfaa  $RUNNER_TEMP/qemu-new.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/qemu-new"
+          tar -xzf "$RUNNER_TEMP/qemu-new.tar.gz" -C "$RUNNER_TEMP/qemu-new"
+          qemu="$(find "$RUNNER_TEMP/qemu-new" -type f -name qemu-x86_64 -print -quit)"
+          test -x "$qemu"
+          file "$qemu"
+          sha256sum "$qemu"
+          "$qemu" --version
+          sudo update-binfmts --disable qemu-x86_64
+          sudo update-binfmts --install gto-qemu-x86_64 "$qemu" --offset 0 --magic '\x7f\x45\x4c\x46\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00' --mask '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' --fix-binary yes --preserve yes
+          cat /proc/sys/fs/binfmt_misc/gto-qemu-x86_64
           docker pull --platform linux/amd64 ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
           image="$(docker image inspect --format '{{.Id}}' ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09)"
           test "$image" = sha256:6226d003cc97b3276d3822186efd8a17356b0c186e7210dd1fd8fc71d2ec1969
-          docker image inspect --format 'image={{.Id}} architecture={{.Architecture}} digests={{json .RepoDigests}}' "$image"
-          cat > "$RUNNER_TEMP/gto-x64-build/build.sh" <<'GTO_EMULATED_BUILD'
+          mkdir "$RUNNER_TEMP/amd64-root"
+          cid="$(docker create --platform linux/amd64 "$image")"
+          docker export "$cid" | tar -xf - --no-same-owner --exclude=dev --exclude=proc --exclude=sys -C "$RUNNER_TEMP/amd64-root"
+          docker rm "$cid"
+          cat > "$hostbuild/build-first.sh" <<'GTO_FIRST'
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -qq
@@ -183,14 +201,6 @@ jobs:
           export DOTNET_CLI_TELEMETRY_OPTOUT=1
           export PATH="$JAVA_HOME/bin:$DOTNET_ROOT:/qa-temp/toolchain/cmake-3.31.6/bin:/qa-temp/toolchain/ninja-1.13.2:$PATH"
           export OS_NAME=linux USE_BUNDLED_FONT=1
-          # Emulated x64 toolchain may take longer; change only the two command time limits in this disposable checkout.
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path("tools/build_modern_aot_base.sh")
-          s=p.read_text()
-          assert s.count("timeout 12m dotnet publish")==2
-          p.write_text(s.replace("timeout 12m dotnet publish","timeout 40m dotnet publish"))
-          PY
           echo "Reproduce tested original source dependency candidates without distribution"
           set -euo pipefail
           mkdir -p qa-evidence
@@ -303,11 +313,35 @@ jobs:
           PY
           df -h /work /qa-temp
           
-          echo "Rebuild optional FFA and independently repeat pinned AOT build, assemble internal code-only base"
-          set -euo pipefail
-          bash tools/build_modern_aot_base.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
+          # Split the exact original build recipe at the host-specific managed compile.
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("tools/build_modern_aot_base.sh").read_text()
+          a=s.index("# Same previously observed non-probe NativeAOT")
+          b=s.index("# Preserve the original OCGCore v11 public C ABI")
+          c=s.index('echo "PASS exact same-run clean source rebuild; NEW runtime candidate')
+          assert b<a<c
+          prefix=s[:b]
+          Path("tools/.gto-arm-native-pre.sh").write_text(s[:a])
+          hash_guard='''first_hash="$(sha256sum "$RUNNER_TEMP/windbot-modern/Windbot.so" | cut -d' ' -f1)"
+          second_hash="$(sha256sum "$RUNNER_TEMP/windbot-modern-repeat/Windbot.so" | cut -d' ' -f1)"
+          test "$first_hash" = "$second_hash"
+          test "$first_hash" = 46a7e4da2916fa42959cf76bcab11b019d6c889f1664a270724aeee9129140f5
+          '''
+          Path("tools/.gto-arm-native-post.sh").write_text(prefix+hash_guard+s[c:])
+          PY
+          bash tools/.gto-arm-native-pre.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/ffa-pre-build.log
           df -h /work /qa-temp
           
+          GTO_FIRST
+          cat > "$hostbuild/build-last.sh" <<'GTO_LAST'
+          set -euo pipefail
+          export HOME=/qa-temp/home RUNNER_TEMP=/qa-temp
+          export ANDROID_HOME=/qa-temp/toolchain/sdk ANDROID_SDK_ROOT=/qa-temp/toolchain/sdk JAVA_HOME=/qa-temp/toolchain/jdk17
+          export PATH="$JAVA_HOME/bin:/qa-temp/toolchain/dotnet:/qa-temp/toolchain/cmake-3.31.6/bin:/qa-temp/toolchain/ninja-1.13.2:$PATH"
+          export OS_NAME=linux USE_BUNDLED_FONT=1
+          bash tools/.gto-arm-native-post.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
+          df -h /work /qa-temp
           echo "Generate original native UI and AI fixture, sign with disposable QA key"
           set -euo pipefail
           /usr/bin/python3 -c 'import PIL;print(PIL.__version__)' || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil)
@@ -322,13 +356,70 @@ jobs:
           sha256sum "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-sha.txt
           df -h /work /qa-temp
           
-          GTO_EMULATED_BUILD
-          docker run --rm --platform linux/amd64 --cpus 2 \
-            -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/gto-x64-build:/qa-temp" \
-            -w /work "$image" bash /qa-temp/build.sh 2>&1 | tee qa-evidence/arm-x64-build.txt
-          test -f "$RUNNER_TEMP/gto-x64-build/fixture.apk"
+          GTO_LAST
+          docker run -d --rm --name gto-x64-build --platform linux/amd64 --cpus 2 \
+            -v "$GITHUB_WORKSPACE:/work" -v "$hostbuild:/qa-temp" -w /work "$image" sleep infinity
+          trap 'docker rm -f gto-x64-build >/dev/null 2>&1 || true' EXIT
+          docker exec gto-x64-build bash /qa-temp/build-first.sh 2>&1 | tee qa-evidence/arm-x64-build.txt
+          sudo chown -R "$(id -u):$(id -g)" qa-evidence
+          export QEMU_LD_PREFIX="$RUNNER_TEMP/amd64-root"
+          curl -fsSL --retry 2 https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json -o "$RUNNER_TEMP/dotnet-release.json"
+          url=https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz
+          expected="$(python3 - "$RUNNER_TEMP/dotnet-release.json" "$url" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1])); u=sys.argv[2]
+          a={f["hash"] for r in d["releases"] for s in r.get("sdks",[]) if s["version"]=="10.0.405" for f in s["files"] if f.get("url")==u and f.get("rid")=="linux-arm64"}
+          assert len(a)==1
+          h=a.pop(); assert len(h)==128 and all(c in "0123456789abcdef" for c in h)
+          print(h)
+          PY
+          )"
+          curl -fsSL --retry 2 "$url" -o "$RUNNER_TEMP/dotnet-arm.tar.gz"
+          echo "$expected  $RUNNER_TEMP/dotnet-arm.tar.gz" | sha512sum -c -
+          mkdir "$RUNNER_TEMP/dotnet-arm"
+          tar -xzf "$RUNNER_TEMP/dotnet-arm.tar.gz" -C "$RUNNER_TEMP/dotnet-arm"
+          rm "$RUNNER_TEMP/dotnet-arm.tar.gz"
+          file "$RUNNER_TEMP/dotnet-arm/dotnet"
+          "$RUNNER_TEMP/dotnet-arm/dotnet" --info
+          export DOTNET_ROOT="$RUNNER_TEMP/dotnet-arm"
+          ndk="$hostbuild/toolchain/sdk/ndk/28.2.13676358"
+          export ANDROID_NDK_HOME="$ndk" ANDROID_NDK_ROOT="$ndk"
+          export PATH="$DOTNET_ROOT:$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1
+          file "$(command -v dotnet)"
+          test "$(dotnet --version)" = 10.0.405
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
+          test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
+          python3 tools/patch_windbot_aot_poc.py windbot
+          cat > windbot/net8/Directory.Build.props <<'XML'
+          <Project>
+            <PropertyGroup>
+              <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+              <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+              <BaseOutputPath>bin/$(MSBuildProjectName)/</BaseOutputPath>
+            </PropertyGroup>
+          </Project>
+          XML
+          test ! -e global.json
+          printf '%s\n' '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}' > global.json
+          for n in first repeat; do
+            dest=windbot-modern
+            [[ "$n" = first ]] || dest=windbot-modern-repeat
+            if [[ "$n" = repeat ]]; then
+              rm -rf windbot/net8/obj/WindBotAndroidAot windbot/net8/bin/WindBotAndroidAot
+            fi
+            timeout 12m dotnet publish windbot/net8/WindBotAndroidAot.csproj -c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$hostbuild/$dest" 2>&1 | tee -a qa-evidence/native-arm-aot-build.log
+            test -f "$hostbuild/$dest/Windbot.so"
+            sha256sum "$hostbuild/$dest/Windbot.so"
+          done
+          cmp "$hostbuild/windbot-modern/Windbot.so" "$hostbuild/windbot-modern-repeat/Windbot.so"
+          echo "46a7e4da2916fa42959cf76bcab11b019d6c889f1664a270724aeee9129140f5  $hostbuild/windbot-modern/Windbot.so" | sha256sum -c -
+          unset QEMU_LD_PREFIX
+          docker exec gto-x64-build bash /qa-temp/build-last.sh 2>&1 | tee qa-evidence/arm-x64-package.txt
+          test -f "$hostbuild/fixture.apk"
+          docker rm -f gto-x64-build
           # Discard only temporary toolchain/compile data in the dedicated owned directory.
-          sudo find "$RUNNER_TEMP/gto-x64-build" -mindepth 1 -maxdepth 1 ! -name fixture.apk -exec rm -rf -- {} +
+          sudo find "$hostbuild" -mindepth 1 -maxdepth 1 ! -name fixture.apk -exec rm -rf -- {} +
           sudo chown -R "$(id -u):$(id -g)" qa-evidence
           df -h
       - name: Test exact same-run signed synthetic APK cold and warm on native ARM Android containers
