@@ -1,0 +1,132 @@
+name: GTO V27 ARM Android core runtime (authored fixture only)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm-android-core-fixture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-core:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            standard_qa
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          path: core
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro
+          ref: a56b9bbb4b28ead5b69f2faf0040d35f9314982a
+          path: client
+          sparse-checkout: gframe
+          persist-credentials: false
+      - name: Compile pinned original OCGCore Android API28 ARM64 with native host compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/gto-arm-witness"
+          exec > >(tee evidence/native-core-build.txt) 2>&1
+          test "$(uname -m)" = aarch64
+          test "$(git -C core rev-parse HEAD)" = 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          test "$(git -C core/lua/src rev-parse HEAD)" = 6e22fedb74cf0c9b6656e9fce8b7331db847c605
+          test "$(git -C client rev-parse HEAD)" = a56b9bbb4b28ead5b69f2faf0040d35f9314982a
+          command -v clang++ && command -v ld.lld || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends clang lld)
+          clang++ --version
+          file "$(command -v clang++)"
+          # Download previously verified official NDK archive. Only use its
+          # target sysroot/Android compiler-rt, never execute its x86 tools.
+          curl -fsSL --retry 2 --max-time 500 https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+          echo 'dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f  '"$RUNNER_TEMP/ndk.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/ndk.zip" 'android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/sysroot/*' 'android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/*' -d "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/ndk.zip"
+          ndk="$RUNNER_TEMP/android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64"
+          resource="$(find "$ndk/lib/clang" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -d "$ndk/sysroot" && test -n "$resource"
+          out="$RUNNER_TEMP/gto-arm-witness"
+          python3 standard_qa/prepare_synthetic_fixture.py --out "$out/generated"
+          python3 standard_qa/extract_ydk_parser.py --client client --out "$out/ydk_parser.inc"
+          mapfile -t core_sources < <(find core -maxdepth 1 -name '*.cpp' -type f | sort)
+          mapfile -t rng_sources < <(find core/RNG -name '*.cpp' -type f | sort)
+          mapfile -t lua_sources < <(find core/lua/src -maxdepth 1 -name '*.c' -type f | grep -Ev '/(lbitlib|lcorolib|ldblib|linit|loadlib|loslib|ltests|lua|luac|lutf8lib|onelua)\.c$' | sort)
+          test "${#core_sources[@]}" -ge 16 && test "${#lua_sources[@]}" -gt 20
+          opts=(--target=aarch64-linux-android28 --sysroot="$ndk/sysroot" -resource-dir "$resource" -fuse-ld=lld -static-libstdc++ -Wl,-z,max-page-size=16384,-z,common-page-size=16384)
+          clang++ "${opts[@]}" -std=c++17 -O0 -g0 -fPIC -fno-rtti -fexceptions -shared -DOCGCORE_EXPORT_FUNCTIONS -Icore/lua/src -include core/lua/luaconf-customize.h -x c++ "${core_sources[@]}" "${rng_sources[@]}" "${lua_sources[@]}" -Wl,--no-undefined -o "$out/libocgcore.so"
+          clang++ "${opts[@]}" -std=c++17 -O0 -Icore -I"$out" standard_qa/rule_presets_smoke.cpp -L"$out" -locgcore -o "$out/rule_presets_smoke"
+          file "$out/libocgcore.so" "$out/rule_presets_smoke"
+          readelf -h "$out/libocgcore.so"
+          readelf -d "$out/rule_presets_smoke"
+          sha256sum "$out/libocgcore.so" "$out/rule_presets_smoke" "$out/generated/"*
+      - name: Run actual Android userspace core tests on available ARM64 container APIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          out="$RUNNER_TEMP/gto-arm-witness"
+          test -f "$out/rule_presets_smoke"
+          trap 'docker rm -f gto-arm-core-fixture >/dev/null 2>&1 || true' EXIT
+          function trial() {
+            local api="$1" image="$2" id val
+            echo "CONTAINER supplemental runtime API $api -- not physical, emulator or APK"
+            docker pull --platform linux/arm64 "$image" || return 11
+            id="$(docker image inspect --format '{{.Id}}' "$image")" || return 12
+            docker image inspect --format 'image={{.Id}} architecture={{.Architecture}} digests={{json .RepoDigests}}' "$id"
+            test "$(docker image inspect --format '{{.Architecture}}' "$id")" = arm64 || return 13
+            docker run -d --rm --name gto-arm-core-fixture --privileged --network none "$id" androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true || return 14
+            val=''
+            for i in $(seq 1 75); do
+              val="$(docker exec gto-arm-core-fixture /system/bin/getprop sys.boot_completed 2>/dev/null || true)"
+              printf 'boot poll %s: %s\n' "$i" "$val"
+              [[ "$val" == 1 ]] && break
+              sleep 3
+            done
+            if [[ "$val" != 1 ]]; then
+              docker logs --tail 60 gto-arm-core-fixture || true
+              return 15
+            fi
+            docker exec gto-arm-core-fixture /system/bin/getprop ro.build.version.sdk
+            docker exec gto-arm-core-fixture /system/bin/getprop ro.product.cpu.abilist
+            docker exec gto-arm-core-fixture /system/bin/getprop ro.dalvik.vm.native.bridge
+            docker exec gto-arm-core-fixture /system/bin/getconf PAGE_SIZE || true
+            test "$(docker exec gto-arm-core-fixture /system/bin/getprop ro.build.version.sdk)" = "$api" || return 16
+            docker exec gto-arm-core-fixture /system/bin/getprop ro.product.cpu.abilist | grep -w arm64-v8a || return 17
+            docker exec gto-arm-core-fixture /system/bin/mkdir -p /data/local/tmp/gto-core || return 18
+            docker cp "$out/libocgcore.so" gto-arm-core-fixture:/data/local/tmp/gto-core/ || return 19
+            docker cp "$out/rule_presets_smoke" gto-arm-core-fixture:/data/local/tmp/gto-core/ || return 20
+            docker cp "$out/generated" gto-arm-core-fixture:/data/local/tmp/gto-core/ || return 21
+            docker exec gto-arm-core-fixture /system/bin/chmod 700 /data/local/tmp/gto-core/rule_presets_smoke || return 22
+            docker exec gto-arm-core-fixture /system/bin/sh -c 'cd /data/local/tmp/gto-core && sha256sum libocgcore.so rule_presets_smoke && LD_LIBRARY_PATH=/data/local/tmp/gto-core ./rule_presets_smoke generated' > "evidence/api-$api-presets.txt" 2>&1 || { cat "evidence/api-$api-presets.txt"; return 23; }
+            cat "evidence/api-$api-presets.txt"
+            test "$(grep -c '^PASS .*first_hand=' "evidence/api-$api-presets.txt")" = 8 || return 24
+            echo "PASS eight actual native rule presets on Android container API $api"
+          }
+          all_ok=1
+          for entry in '33 redroid/redroid@sha256:5a42a569ee1d7c71796c0385e906cbaa4c3e0a162a56d9f26b29bdb1befac13b' '28 redroid/redroid:9.0.0-latest' '29 redroid/redroid:10.0.0-latest'; do
+            read -r api image <<< "$entry"
+            set +e
+            trial "$api" "$image" > "evidence/api-$api-container.txt" 2>&1
+            status=$?
+            set -e
+            cat "evidence/api-$api-container.txt"
+            echo "API $api status=$status" | tee -a evidence/summary.txt
+            [[ "$status" = 0 ]] || all_ok=0
+            docker rm -f gto-arm-core-fixture >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true
+          done
+          test "$all_ok" = 1
+      - name: Preserve text evidence only, no binary, APK or private assets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-ARM-container-core-EVIDENCE-ONLY
+          path: evidence/
+          retention-days: 2
