@@ -121,7 +121,7 @@ jobs:
           so="$RUNNER_TEMP/aot-native-arm/first/Windbot.so"
           file "$so"; readelf -h -l -d "$so"
           nm -D --defined-only "$so" | tee evidence/exports.txt
-          for sym in dmgx_wb_init dmgx_wb_add_database dmgx_wb_database_count dmgx_wb_run; do grep -E " $sym$" evidence/exports.txt; done
+          for sym in dmgx_wb_init dmgx_wb_add_database dmgx_wb_database_count dmgx_wb_run; do grep -E " $sym(@@V1[.]0)?$" evidence/exports.txt; done
           python3 - "$so" <<'PY'
           import struct,sys,pathlib
           s=pathlib.Path(sys.argv[1]).read_bytes()
