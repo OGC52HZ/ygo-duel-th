@@ -10,3 +10,14 @@
 - 1v2 / 2v2 turn-rotation regression also passed again.
 
 This establishes native Match 2–0 flow and confirmation, not native drag-and-drop side swap, 2–1 Android flow, all competitive effects, external Internet, physical devices, or full private data. Earlier Linux-host 2–1 and same-pool validation are separate evidence. No protected content or APK published; no fees.
+
+## Deciding third round (2–1) continuation
+
+Run [52418268965](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52418268965), job 162147338627, all steps successful. Source 18fb69f22ce0c18f1873cfca2f3de73da34b6918. Artifact 18102951419, 3,776,191 bytes, SHA-256 `c017123a5751e40dade1962947363b8e0e8456f91ac2c58593dc13c048f65064` downloaded and independently verified with ZIP CRC.
+
+- Android native host wins round one via ordinary peer surrender. Actual native Side OK confirmed with same-pool peer exchange.
+- Second round opens actual native hand and surrender control. Android host taps the original native surrender button; peer receives actual second-round win and another change-side packet (no rematch yet). Second Side OK shown and confirmed; peer restores its original same-pool deck.
+- Actual native host, as previous round loser, uniquely receives native first/second choice dialog, visually verified; host selects second. The independent peer receives third actual core start/idle prompt and legitimately surrenders; third result yields native final rematch state and no additional side transition.
+- Independent visual inspection of second-round surrender-ready board (LP8000 each, five authored cards), deciding-round first/second choice, and final result overlay. Earlier native 2–0 and both team-mode rotation regressions also passed again.
+
+Scope is still the authored local fixture and actual Android native UI/protocol. No native drag-and-drop side swap or complete competitive gameplay, full data rights, physical devices, public WAN/service or final APK acceptance asserted.
