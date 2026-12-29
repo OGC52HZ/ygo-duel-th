@@ -180,10 +180,15 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -qq
           apt-get install -y --no-install-recommends ca-certificates curl git unzip zip xz-utils build-essential python3 python3-venv python3-pil pkg-config autoconf automake libtool perl ffmpeg file patch sudo libicu74 libssl3t64 zlib1g libstdc++6 libgcc-s1 libgomp1
-          git config --global --add safe.directory '*'
           export HOME=/qa-temp/home
           mkdir -p "$HOME"
           git config --global --add safe.directory /work
+          # Exact disposable source copies preserve the Actions runner UID via cp -a.
+          for copy in /qa-temp/openal-qa/openal-source /qa-temp/sfaudio-qa/flac-source /qa-temp/irr-qa/irr-source; do
+            git config --global --add safe.directory "$copy"
+          done
+          id
+          git config --global --get-all safe.directory
           # Individual source trees were checked out by Actions as the host runner.
           for path in /work/upstream /work/upstream/deps/edopro /work/upstream/deps/edopro/ocgcore /work/upstream/deps/edopro/ocgcore/lua/src /work/deps-* /work/windbot /work/candidate* /work/openssl-source /work/libgit2-source; do
             if test -d "$path"; then git config --global --add safe.directory "$path"; fi
