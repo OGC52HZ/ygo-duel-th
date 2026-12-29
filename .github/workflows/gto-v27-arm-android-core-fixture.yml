@@ -59,7 +59,7 @@ jobs:
           mapfile -t rng_sources < <(find core/RNG -name '*.cpp' -type f | sort)
           mapfile -t lua_sources < <(find core/lua/src -maxdepth 1 -name '*.c' -type f | grep -Ev '/(lbitlib|lcorolib|ldblib|linit|loadlib|loslib|ltests|lua|luac|lutf8lib|onelua)\.c$' | sort)
           test "${#core_sources[@]}" -ge 16 && test "${#lua_sources[@]}" -gt 20
-          opts=(--target=aarch64-linux-android28 --sysroot="$ndk/sysroot" -resource-dir "$resource" -fuse-ld=lld -static-libstdc++ -Wl,-z,max-page-size=16384,-z,common-page-size=16384)
+          opts=(--target=aarch64-linux-android28 --sysroot="$ndk/sysroot" -resource-dir "$resource" -fuse-ld=lld -rtlib=compiler-rt -unwindlib=libunwind -static-libstdc++ -Wl,-z,max-page-size=16384,-z,common-page-size=16384)
           clang++ "${opts[@]}" -std=c++17 -O0 -g0 -fPIC -fno-rtti -fexceptions -shared -DOCGCORE_EXPORT_FUNCTIONS -Icore/lua/src -include core/lua/luaconf-customize.h -x c++ "${core_sources[@]}" "${rng_sources[@]}" "${lua_sources[@]}" -Wl,--no-undefined -o "$out/libocgcore.so"
           clang++ "${opts[@]}" -std=c++17 -O0 -Icore -I"$out" standard_qa/rule_presets_smoke.cpp -L"$out" -locgcore -o "$out/rule_presets_smoke"
           file "$out/libocgcore.so" "$out/rule_presets_smoke"
