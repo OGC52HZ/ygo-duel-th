@@ -463,6 +463,22 @@ jobs:
             test "$(droid getprop ro.dalvik.vm.native.bridge)" = 0 || return 18
             droid getprop ro.build.fingerprint
             droid getconf PAGE_SIZE || true
+            # API 28 stock readiness control observed two stable 60-second boots.
+            # Before copying any APK, require the same observed package service
+            # health and unchanged system_server PID. Do not modify OS or app permissions.
+            if [[ "$api" = 28 ]]; then
+              local system_pid current_pid packages
+              system_pid="$(droid pidof system_server)" || return 47
+              test -n "$system_pid" || return 47
+              for check in $(seq 1 6); do
+                sleep 10
+                current_pid="$(droid pidof system_server)" || return 47
+                test "$current_pid" = "$system_pid" || return 47
+                packages="$(droid pm list packages android)" || return 47
+                grep -Fxq 'package:android' <<< "$packages" || return 47
+                echo "API28 preinstall package-service health check $check OK"
+              done
+            fi
             test -z "$(droid pm list packages "$pkg")" || return 19
             docker cp "$apk" gto-arm-apk-fixture:/data/local/tmp/fixture.apk || return 20
             chmod 644 "$apk" || true
