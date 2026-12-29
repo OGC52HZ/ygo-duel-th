@@ -1,0 +1,69 @@
+name: GTO V27 ARM Linux runner feasibility (no APK)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm-runner-feasibility.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  feasibility:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    steps:
+      - name: Check standard ARM runner environment without changing kernel
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p evidence
+          {
+            echo 'CAPABILITY OBSERVATION ONLY - NO APK, NO DEVICE TEST'
+            uname -m
+            uname -r
+            for dev in /dev/kvm /dev/binder /dev/hwbinder /dev/vndbinder /dev/binderfs; do
+              if test -e "$dev"; then ls -ld "$dev"; else printf '%s absent\n' "$dev"; fi
+            done
+            grep -E 'binder|ashmem' /proc/filesystems || true
+            if command -v modinfo >/dev/null; then modinfo -F filename binder_linux || true; fi
+            if test -r "/boot/config-$(uname -r)"; then
+              grep -E '^(CONFIG_KVM|CONFIG_ANDROID_BINDER|# CONFIG_ANDROID_BINDER)' "/boot/config-$(uname -r)" || true
+            fi
+            if test -n "${ANDROID_HOME:-}" && test -x "$ANDROID_HOME/emulator/emulator"; then
+              file "$ANDROID_HOME/emulator/emulator"
+              "$ANDROID_HOME/emulator/emulator" -accel-check || true
+            else
+              echo 'Installed Android emulator unavailable'
+            fi
+          } > evidence/arm-host.txt 2>&1
+          cat evidence/arm-host.txt
+      - name: Inspect current official Android SDK archive metadata only
+        shell: bash
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --max-time 60 https://dl.google.com/android/repository/repository2-1.xml -o /tmp/repository.xml
+          python3 - <<'PY' > evidence/emulator-archives.txt
+          import xml.etree.ElementTree as ET
+          root=ET.parse('/tmp/repository.xml').getroot()
+          def name(n):return n.tag.rsplit('}',1)[-1]
+          def child(e,k):return next((n for n in e if name(n)==k),None)
+          def txt(e,k):
+              n=child(e,k)
+              return n.text if n is not None else ''
+          for p in root.iter():
+              if name(p)!='remotePackage' or p.get('path')!='emulator':continue
+              print('package',p.get('path'),'channel',child(p,'channelRef').get('ref') if child(p,'channelRef') is not None else '')
+              for a in p.iter():
+                  if name(a)!='archive':continue
+                  c=child(a,'complete')
+                  if c is None:continue
+                  print('host-os',txt(a,'host-os'),'host-arch',txt(a,'host-arch'),'host-bits',txt(a,'host-bits'),'archive',txt(c,'url'))
+          print('No system image installed; no runtime test performed.')
+          PY
+          cat evidence/emulator-archives.txt
+      - name: Preserve capability observations only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-arm-runner-capability-EVIDENCE-ONLY
+          path: evidence/
+          retention-days: 2
