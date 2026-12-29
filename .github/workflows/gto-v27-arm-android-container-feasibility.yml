@@ -1,0 +1,60 @@
+name: GTO V27 ARM Android container boot feasibility (no APK)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm-android-container-feasibility.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - name: Boot isolated official Android 13 ARM64 test container
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          exec > >(tee evidence/arm-container-boot.txt) 2>&1
+          echo 'CAPABILITY ONLY - no private data, no checkout, no APK or physical device'
+          uname -m
+          test "$(uname -m)" = aarch64
+          # Module already supplied by the runner's kernel. Standard documented
+          # ReDroid setup in a disposable GitHub VM; no custom unsigned module.
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          grep binder /proc/filesystems || true
+          ls -l /dev/{binder,hwbinder,vndbinder} || true
+          docker pull --platform linux/arm64 redroid/redroid:13.0.0_64only-latest
+          digest="$(docker image inspect --format '{{.Id}}' redroid/redroid:13.0.0_64only-latest)"
+          docker image inspect --format 'image={{.Id}} architecture={{.Architecture}} repository-digests={{json .RepoDigests}}' "$digest"
+          test "$(docker image inspect --format '{{.Architecture}}' "$digest")" = arm64
+          # Official Redroid is designed for privileged containers, but here the
+          # isolated runner has no source checkout, secret mounts, or user data.
+          # No host mounts or exposed ports, no external network after pull.
+          trap 'docker rm -f gto-arm13-capability >/dev/null 2>&1 || true' EXIT
+          docker run -d --rm --name gto-arm13-capability --privileged --network none "$digest" androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true
+          for i in $(seq 1 90); do
+            value="$(docker exec gto-arm13-capability /system/bin/getprop sys.boot_completed 2>/dev/null || true)"
+            printf 'boot poll %s: %s\n' "$i" "$value"
+            if [ "$value" = 1 ]; then
+              docker exec gto-arm13-capability /system/bin/getprop ro.build.version.sdk
+              docker exec gto-arm13-capability /system/bin/getprop ro.product.cpu.abilist
+              docker exec gto-arm13-capability /system/bin/getprop ro.dalvik.vm.native.bridge
+              docker exec gto-arm13-capability /system/bin/getconf PAGE_SIZE || true
+              test "$(docker exec gto-arm13-capability /system/bin/getprop ro.build.version.sdk)" = 33
+              docker exec gto-arm13-capability /system/bin/getprop ro.product.cpu.abilist | grep -w arm64-v8a
+              echo 'PASS Android 13 ARM64 container boot, NOT a physical phone or APK test'
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs --tail 80 gto-arm13-capability || true
+          echo 'HOLD: no boot completion'
+          exit 2
+      - name: Preserve capability logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-arm-android-container-boot-EVIDENCE-ONLY
+          path: evidence/
+          retention-days: 2
