@@ -2,7 +2,7 @@ name: GTO V27 ARM Android container APK startup (synthetic, NOT release)
 on:
   push:
     branches: [v27-thai-recovery]
-    paths: ['.github/workflows/gto-v27-arm-android-apk-fixture.yml']
+    paths: ['.github/workflows/gto-v27-arm-android-apk-fixture.yml', 'tools/setup_authorized_local_qa_toolchain.sh']
   workflow_dispatch:
 permissions:
   contents: read
