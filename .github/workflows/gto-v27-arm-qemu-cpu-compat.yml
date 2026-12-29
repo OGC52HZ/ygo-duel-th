@@ -1,0 +1,72 @@
+name: GTO V27 x64 userspace CPU compatibility (tool evidence only)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm-qemu-cpu-compat.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu-compat:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - name: Compare reproducible grep behavior across userspace CPU models
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/gto-cpu"
+          exec > >(tee evidence/cpu-compat.txt) 2>&1
+          uname -m
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-x86_64
+          docker pull --platform linux/amd64 ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          image="$(docker image inspect --format '{{.Id}}' ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09)"
+          test "$image" = sha256:6226d003cc97b3276d3822186efd8a17356b0c186e7210dd1fd8fc71d2ec1969
+          printf 'Pkg.Desc = Android NDK\nPkg.Revision = 28.2.13676358\n' > "$RUNNER_TEMP/gto-cpu/source.properties"
+          curl -fsSL --retry 2 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz' -o "$RUNNER_TEMP/jdk.tar.gz"
+          echo "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  $RUNNER_TEMP/jdk.tar.gz" | sha256sum -c -
+          curl -fsSL --retry 2 https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-x64.tar.gz -o "$RUNNER_TEMP/dotnet.tar.gz"
+          echo "04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5  $RUNNER_TEMP/dotnet.tar.gz" | sha512sum -c -
+          mkdir "$RUNNER_TEMP/gto-cpu/jdk" "$RUNNER_TEMP/gto-cpu/dotnet"
+          tar -xzf "$RUNNER_TEMP/jdk.tar.gz" -C "$RUNNER_TEMP/gto-cpu/jdk" --strip-components=1
+          tar -xzf "$RUNNER_TEMP/dotnet.tar.gz" -C "$RUNNER_TEMP/gto-cpu/dotnet"
+          cat > "$RUNNER_TEMP/gto-cpu/probe.sh" <<'SH'
+          set -euo pipefail
+          export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+          echo "test cpu=${QEMU_CPU:-default}"
+          for i in $(seq 1 100); do
+            grep -Fx 'Pkg.Revision = 28.2.13676358' /probe/source.properties >/dev/null
+          done
+          echo 'PASS one hundred exact grep invocations'
+          /probe/jdk/bin/javac -version
+          printf 'class Witness { public static void main(String[] a) { System.out.println(42); } }\n' > /tmp/Witness.java
+          /probe/jdk/bin/javac /tmp/Witness.java
+          test "$(/probe/jdk/bin/java -cp /tmp Witness)" = 42
+          echo 'PASS Java compile and execute'
+          /probe/dotnet/dotnet --list-sdks
+          test "$(/probe/dotnet/dotnet --version)" = 10.0.405
+          echo 'PASS exact .NET SDK launch'
+          SH
+          success=0
+          for cpu in default qemu64 Nehalem Westmere; do
+            echo "Model $cpu"
+            env_args=()
+            if [[ "$cpu" != default ]]; then env_args=(-e "QEMU_CPU=$cpu"); fi
+            set +e
+            timeout 180 docker run --rm --network none --platform linux/amd64 "${env_args[@]}" -v "$RUNNER_TEMP/gto-cpu:/probe:ro" "$image" bash /probe/probe.sh > "evidence/$cpu.txt" 2>&1
+            status=$?
+            set -e
+            cat "evidence/$cpu.txt"
+            echo "$cpu status=$status" | tee -a evidence/model-summary.txt
+            [[ "$status" = 0 ]] && success=1
+          done
+          test "$success" = 1
+      - name: Save evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-QEMU-CPU-EVIDENCE-ONLY
+          path: evidence/*.txt
+          retention-days: 2
