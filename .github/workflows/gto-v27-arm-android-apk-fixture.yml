@@ -180,33 +180,37 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -qq
           apt-get install -y --no-install-recommends ca-certificates curl git unzip zip xz-utils build-essential python3 python3-venv python3-pil pkg-config autoconf automake libtool perl ffmpeg file patch sudo libicu74 libssl3t64 zlib1g libstdc++6 libgcc-s1 libgomp1
-          export HOME=/qa-temp/home
+          export HOME=/home/runner/work/_temp/home
           mkdir -p "$HOME"
-          git config --global --add safe.directory /work
+          git config --global --add safe.directory /home/runner/work/ygo-duel-th/ygo-duel-th
           # Exact disposable source copies preserve the Actions runner UID via cp -a.
-          for copy in /qa-temp/openal-qa/openal-source /qa-temp/sfaudio-qa/flac-source /qa-temp/irr-qa/irr-source; do
+          for copy in /home/runner/work/_temp/openal-qa/openal-source /home/runner/work/_temp/sfaudio-qa/flac-source /home/runner/work/_temp/irr-qa/irr-source; do
             git config --global --add safe.directory "$copy"
           done
           id
           git config --global --get-all safe.directory
           # Individual source trees were checked out by Actions as the host runner.
-          for path in /work/upstream /work/upstream/deps/edopro /work/upstream/deps/edopro/ocgcore /work/upstream/deps/edopro/ocgcore/lua/src /work/deps-* /work/windbot /work/candidate* /work/openssl-source /work/libgit2-source; do
+          for path in /home/runner/work/ygo-duel-th/ygo-duel-th/upstream /home/runner/work/ygo-duel-th/ygo-duel-th/upstream/deps/edopro /home/runner/work/ygo-duel-th/ygo-duel-th/upstream/deps/edopro/ocgcore /home/runner/work/ygo-duel-th/ygo-duel-th/upstream/deps/edopro/ocgcore/lua/src /home/runner/work/ygo-duel-th/ygo-duel-th/deps-* /home/runner/work/ygo-duel-th/ygo-duel-th/windbot /home/runner/work/ygo-duel-th/ygo-duel-th/candidate* /home/runner/work/ygo-duel-th/ygo-duel-th/openssl-source /home/runner/work/ygo-duel-th/ygo-duel-th/libgit2-source; do
             if test -d "$path"; then git config --global --add safe.directory "$path"; fi
           done
-          export RUNNER_TEMP=/qa-temp
+          export RUNNER_TEMP=/home/runner/work/_temp
           export GTO_ANDROID_SDK_TERMS_ACCEPTED=yes
-          bash tools/setup_authorized_local_qa_toolchain.sh /qa-temp/toolchain
+          bash tools/setup_authorized_local_qa_toolchain.sh /home/runner/work/_temp/toolchain
           # Only remove disposable verified download duplicates, not source or installed tools.
-          rm -rf /qa-temp/toolchain/downloads /qa-temp/toolchain/stage
-          export ANDROID_HOME=/qa-temp/toolchain/sdk
+          rm -rf /home/runner/work/_temp/toolchain/downloads /home/runner/work/_temp/toolchain/stage
+          mv "$RUNNER_TEMP/toolchain/sdk" "$RUNNER_TEMP/sdk"
+          test -x /usr/local/lib/android/sdk/ndk/28.2.13676358/ndk-build
+          export ANDROID_HOME=/usr/local/lib/android/sdk
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          export JAVA_HOME=/qa-temp/toolchain/jdk17
-          export DOTNET_ROOT=/qa-temp/toolchain/dotnet
+          export JAVA_HOME=/home/runner/work/_temp/toolchain/jdk17
+          export DOTNET_ROOT=/home/runner/work/_temp/toolchain/dotnet
           export DOTNET_PROCESSOR_COUNT=2
           export DOTNET_CLI_TELEMETRY_OPTOUT=1
-          export PATH="$JAVA_HOME/bin:$DOTNET_ROOT:/qa-temp/toolchain/cmake-3.31.6/bin:/qa-temp/toolchain/ninja-1.13.2:$PATH"
+          export PATH="$JAVA_HOME/bin:$DOTNET_ROOT:/home/runner/work/_temp/toolchain/cmake-3.31.6/bin:/home/runner/work/_temp/toolchain/ninja-1.13.2:$PATH"
           export OS_NAME=linux USE_BUNDLED_FONT=1
           echo "Reproduce tested original source dependency candidates without distribution"
+          # Control absolute source/build/SDK paths against the successful x64 run; historical hashes stay mandatory.
+          printf "cwd=%s\nRUNNER_TEMP=%s\nANDROID_HOME=%s\n" "$PWD" "$RUNNER_TEMP" "$ANDROID_HOME"
           set -euo pipefail
           mkdir -p qa-evidence
           test "$(git -C upstream rev-parse HEAD)" = 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
@@ -225,7 +229,7 @@ jobs:
           python3 tools/patch_ftevent_source_wiring.py upstream deps-ft deps-event "$RUNNER_TEMP/ftevent-qa" | tee qa-evidence/ftevent-wiring.log
           mkdir -p upstream/src/main/assets/licenses/source-built-ftevent
           cp -a "$RUNNER_TEMP/ftevent-qa/assets/licenses/." upstream/src/main/assets/licenses/source-built-ftevent/
-          df -h /work /qa-temp
+          df -h /home/runner/work/ygo-duel-th/ygo-duel-th /home/runner/work/_temp
           
           echo "Build and wire source transport candidate (not production)"
           set -euo pipefail
@@ -246,7 +250,7 @@ jobs:
           cp "$RUNNER_TEMP/gto-ssh/evidence/native-sha.txt" qa-evidence/transport/ssh-native-sha.txt
           cp "$RUNNER_TEMP/gto-ssh/evidence/git-config.txt" qa-evidence/transport/git-config.txt
           cp "$RUNNER_TEMP/gto-curl/evidence/identities.txt" qa-evidence/transport/curl-identities.txt
-          df -h /work /qa-temp
+          df -h /home/runner/work/ygo-duel-th/ygo-duel-th /home/runner/work/_temp
           
           echo "Integrate pinned original recovery fixes and OFL Thai-Latin font"
           set -euo pipefail
@@ -281,7 +285,7 @@ jobs:
           git -C upstream diff --check -- . ':!deps/curl/include' ':!deps/libgit2/include' ':!deps/openssl/include'
           git -C upstream/deps/edopro diff --check
           git -C upstream diff -- jni/Android.mk deps/sfAudio/Android.mk deps/freetype/Android.mk deps/libevent/Android.mk > qa-evidence/wiring.patch
-          df -h /work /qa-temp
+          df -h /home/runner/work/ygo-duel-th/ygo-duel-th /home/runner/work/_temp
           
           echo "Compile original native ARM64 client with matching source-built font/event headers"
           set -euo pipefail
@@ -316,7 +320,7 @@ jobs:
           assert font in (root/"libEDOProClient.so").read_bytes()
           print("PASS OFL Thai-Latin font embedded; full app/physical test NOT performed")
           PY
-          df -h /work /qa-temp
+          df -h /home/runner/work/ygo-duel-th/ygo-duel-th /home/runner/work/_temp
           
           # Split the exact original build recipe at the host-specific managed compile.
           python3 - <<'PY'
@@ -336,17 +340,17 @@ jobs:
           Path("tools/.gto-arm-native-post.sh").write_text(prefix+hash_guard+s[c:])
           PY
           bash tools/.gto-arm-native-pre.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/ffa-pre-build.log
-          df -h /work /qa-temp
+          df -h /home/runner/work/ygo-duel-th/ygo-duel-th /home/runner/work/_temp
           
           GTO_FIRST
           cat > "$hostbuild/build-last.sh" <<'GTO_LAST'
           set -euo pipefail
-          export HOME=/qa-temp/home RUNNER_TEMP=/qa-temp
-          export ANDROID_HOME=/qa-temp/toolchain/sdk ANDROID_SDK_ROOT=/qa-temp/toolchain/sdk JAVA_HOME=/qa-temp/toolchain/jdk17
-          export PATH="$JAVA_HOME/bin:/qa-temp/toolchain/dotnet:/qa-temp/toolchain/cmake-3.31.6/bin:/qa-temp/toolchain/ninja-1.13.2:$PATH"
+          export HOME=/home/runner/work/_temp/home RUNNER_TEMP=/home/runner/work/_temp
+          export ANDROID_HOME=/usr/local/lib/android/sdk ANDROID_SDK_ROOT=/usr/local/lib/android/sdk JAVA_HOME=/home/runner/work/_temp/toolchain/jdk17
+          export PATH="$JAVA_HOME/bin:/home/runner/work/_temp/toolchain/dotnet:/home/runner/work/_temp/toolchain/cmake-3.31.6/bin:/home/runner/work/_temp/toolchain/ninja-1.13.2:$PATH"
           export OS_NAME=linux USE_BUNDLED_FONT=1
           bash tools/.gto-arm-native-post.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
-          df -h /work /qa-temp
+          df -h /home/runner/work/ygo-duel-th/ygo-duel-th /home/runner/work/_temp
           echo "Generate original native UI and AI fixture, sign with disposable QA key"
           set -euo pipefail
           /usr/bin/python3 -c 'import PIL;print(PIL.__version__)' || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil)
@@ -359,13 +363,13 @@ jobs:
           "$bt/apksigner" verify --verbose "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-signature.txt
           "$bt/zipalign" -c -P 16 4 "$RUNNER_TEMP/fixture.apk"
           sha256sum "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-sha.txt
-          df -h /work /qa-temp
+          df -h /home/runner/work/ygo-duel-th/ygo-duel-th /home/runner/work/_temp
           
           GTO_LAST
           docker run -d --rm --name gto-x64-build --platform linux/amd64 --cpus 2 \
-            -v "$GITHUB_WORKSPACE:/work" -v "$hostbuild:/qa-temp" -w /work "$image" sleep infinity
+            -v "$GITHUB_WORKSPACE:/home/runner/work/ygo-duel-th/ygo-duel-th" -v "$hostbuild:/home/runner/work/_temp" -v "$hostbuild:/usr/local/lib/android" -w /home/runner/work/ygo-duel-th/ygo-duel-th "$image" sleep infinity
           trap 'docker rm -f gto-x64-build >/dev/null 2>&1 || true' EXIT
-          docker exec gto-x64-build bash /qa-temp/build-first.sh 2>&1 | tee qa-evidence/arm-x64-build.txt
+          docker exec gto-x64-build bash /home/runner/work/_temp/build-first.sh 2>&1 | tee qa-evidence/arm-x64-build.txt
           sudo chown -R "$(id -u):$(id -g)" qa-evidence
           export QEMU_LD_PREFIX="$RUNNER_TEMP/amd64-root"
           curl -fsSL --retry 2 https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json -o "$RUNNER_TEMP/dotnet-release.json"
@@ -387,7 +391,7 @@ jobs:
           file "$RUNNER_TEMP/dotnet-arm/dotnet"
           "$RUNNER_TEMP/dotnet-arm/dotnet" --info
           export DOTNET_ROOT="$RUNNER_TEMP/dotnet-arm"
-          ndk="$hostbuild/toolchain/sdk/ndk/28.2.13676358"
+          ndk="$hostbuild/sdk/ndk/28.2.13676358"
           export ANDROID_NDK_HOME="$ndk" ANDROID_NDK_ROOT="$ndk"
           export PATH="$DOTNET_ROOT:$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           export DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -420,7 +424,7 @@ jobs:
           cmp "$hostbuild/windbot-modern/Windbot.so" "$hostbuild/windbot-modern-repeat/Windbot.so"
           echo "46a7e4da2916fa42959cf76bcab11b019d6c889f1664a270724aeee9129140f5  $hostbuild/windbot-modern/Windbot.so" | sha256sum -c -
           unset QEMU_LD_PREFIX
-          docker exec gto-x64-build bash /qa-temp/build-last.sh 2>&1 | tee qa-evidence/arm-x64-package.txt
+          docker exec gto-x64-build bash /home/runner/work/_temp/build-last.sh 2>&1 | tee qa-evidence/arm-x64-package.txt
           test -f "$hostbuild/fixture.apk"
           docker rm -f gto-x64-build
           # Discard only temporary toolchain/compile data in the dedicated owned directory.
