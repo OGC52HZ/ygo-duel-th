@@ -439,6 +439,7 @@ jobs:
           apk="$RUNNER_TEMP/gto-x64-build/fixture.apk"
           test -f "$apk"
           pkg=io.github.ogc52hz.dmgxduel
+          component="$pkg/io.github.edo9300.edopro.MainActivity"
           mkdir -p qa-evidence/container
           trap 'docker rm -f gto-arm-apk-fixture >/dev/null 2>&1 || true' EXIT
           trial() {
@@ -468,13 +469,19 @@ jobs:
             droid chmod 644 /data/local/tmp/fixture.apk || return 21
             droid sha256sum /data/local/tmp/fixture.apk || return 22
             test "$(droid sha256sum /data/local/tmp/fixture.apk | cut -d' ' -f1)" = "$(sha256sum "$apk" | cut -d' ' -f1)" || return 23
-            droid pm install /data/local/tmp/fixture.apk | tee "qa-evidence/container/api-$api-install.txt" || return 24
+            droid pm install --user 0 /data/local/tmp/fixture.apk | tee "qa-evidence/container/api-$api-install.txt" || return 24
             grep -Fx Success "qa-evidence/container/api-$api-install.txt" || return 25
+            droid am get-current-user || return 41
+            droid pm list packages --user 0 "$pkg" | grep -Fx "package:$pkg" || return 42
+            droid pm path --user 0 "$pkg" || return 43
+            droid dumpsys package "$pkg" > "qa-evidence/container/api-$api-package.txt" || return 44
+            droid cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" || true
             droid input keyevent 82 || true
             droid wm dismiss-keyguard || true
             droid wm size 1024x640 || true
             droid wm density 160 || true
-            droid am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tee "qa-evidence/container/api-$api-launch.txt" || return 26
+            droid am start -W --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$component" | tee "qa-evidence/container/api-$api-launch.txt" || return 26
+            grep -E "^Status: ok[[:space:]]*$" "qa-evidence/container/api-$api-launch.txt" || return 45
             for i in $(seq 1 90); do
               val="$(droid run-as "$pkg" cat files/assets_copied 2>/dev/null || true)"
               [[ "$val" = 27 ]] && break
@@ -506,8 +513,9 @@ jobs:
             act="$(droid dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true)"
             [[ "$act" == *"$pkg"*EpNativeActivity* ]] || return 33
             docker exec gto-arm-apk-fixture screencap -p > "qa-evidence/container/api-$api-cold.png" || return 34
-            droid am force-stop "$pkg" || return 35
-            droid am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" || return 36
+            droid am force-stop --user 0 "$pkg" || return 35
+            droid am start -W --user 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$component" | tee "qa-evidence/container/api-$api-warm-launch.txt" || return 36
+            grep -E "^Status: ok[[:space:]]*$" "qa-evidence/container/api-$api-warm-launch.txt" || return 46
             sleep 20
             test "$(droid run-as "$pkg" cat files/assets_copied)" = 27 || return 37
             droid pidof "$pkg" || return 38
