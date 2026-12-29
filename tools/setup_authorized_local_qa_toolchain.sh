@@ -36,6 +36,9 @@ tar -xzf downloads/cmake.tar.gz -C cmake-3.31.6 --strip-components=1
 unzip -q downloads/ninja.zip -d ninja-1.13.2
 grep -Fx 'Pkg.Revision = 28.2.13676358' sdk/ndk/28.2.13676358/source.properties
 test -f sdk/platforms/android-36/android.jar
+# Use the freshly extracted pinned JDK even on a clean host with no system Java.
+export JAVA_HOME="$PWD/jdk17"
+export PATH="$JAVA_HOME/bin:$PATH"
 sdk/build-tools/36.0.0/apksigner version
 jdk17/bin/javac -version
 dotnet/dotnet --list-sdks
