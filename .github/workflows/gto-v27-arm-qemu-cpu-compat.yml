@@ -9,7 +9,7 @@ permissions:
 jobs:
   cpu-compat:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Compare reproducible grep behavior across userspace CPU models
         shell: bash
@@ -35,7 +35,13 @@ jobs:
           cat > "$RUNNER_TEMP/gto-cpu/probe.sh" <<'SH'
           set -euo pipefail
           export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
-          echo "test cpu=${QEMU_CPU:-default}"
+          echo "test cpu=${QEMU_CPU:-default} tunables=${GLIBC_TUNABLES:-none}"
+          dpkg-query -W libc6 libc-bin
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y --no-install-recommends libc6=2.39-0ubuntu8.14 libc-bin=2.39-0ubuntu8.14 libicu74 libssl3t64 zlib1g
+          dpkg-query -W libc6 libc-bin
+          test "$(dpkg-query -W -f='${Version}' libc6)" = 2.39-0ubuntu8.14
           for i in $(seq 1 100); do
             grep -Fx 'Pkg.Revision = 28.2.13676358' /probe/source.properties >/dev/null
           done
@@ -50,12 +56,14 @@ jobs:
           echo 'PASS exact .NET SDK launch'
           SH
           success=0
-          for cpu in default qemu64 Nehalem Westmere; do
+          for cpu in default qemu64 Nehalem Westmere default-tunable; do
             echo "Model $cpu"
             env_args=()
-            if [[ "$cpu" != default ]]; then env_args=(-e "QEMU_CPU=$cpu"); fi
+            if [[ "$cpu" = default-tunable ]]; then
+              env_args=(-e "GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-AVX,-AVX512F,-BMI2")
+            elif [[ "$cpu" != default ]]; then env_args=(-e "QEMU_CPU=$cpu"); fi
             set +e
-            timeout 180 docker run --rm --network none --platform linux/amd64 "${env_args[@]}" -v "$RUNNER_TEMP/gto-cpu:/probe:ro" "$image" bash /probe/probe.sh > "evidence/$cpu.txt" 2>&1
+            timeout 240 docker run --rm --platform linux/amd64 "${env_args[@]}" -v "$RUNNER_TEMP/gto-cpu:/probe:ro" "$image" bash /probe/probe.sh > "evidence/$cpu.txt" 2>&1
             status=$?
             set -e
             cat "evidence/$cpu.txt"
