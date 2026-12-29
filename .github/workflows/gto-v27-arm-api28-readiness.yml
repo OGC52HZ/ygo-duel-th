@@ -1,0 +1,78 @@
+name: GTO Android 9 stock container readiness control (no APK)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm-api28-readiness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Verify stock API28 image and observe boot without any game files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          image=redroid/redroid@sha256:abb10857bb832ee96dbfc754a2cc1599b4913bebd3a9875a7d19f8ec3610c2c2
+          docker pull --platform linux/arm64 "$image"
+          id="$(docker image inspect --format '{{.Id}}' "$image")"
+          test "$id" = sha256:2fff35c4489390fd37d712b68c7a337ded546b6ebe639e7f2ac77bd258dc1164
+          trap 'docker rm -f gto-api28-control >/dev/null 2>&1 || true' EXIT
+          result=0
+          for trial in 1 2; do
+            docker run -d --rm --name gto-api28-control --privileged --network none "$id" androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true androidboot.redroid_width=1024 androidboot.redroid_height=640 androidboot.redroid_dpi=160
+            droid() { docker exec gto-api28-control "$@"; }
+            boot=
+            for i in $(seq 1 60); do
+              boot="$(droid getprop sys.boot_completed 2>/dev/null || true)"
+              [[ "$boot" == 1 ]] && break
+              sleep 3
+            done
+            {
+              echo "Trial $trial; no APK copied, installed or launched"
+              echo "Boot completed: $boot"
+              droid getprop ro.build.fingerprint || true
+              droid getprop ro.build.version.sdk || true
+              droid getprop ro.product.cpu.abilist || true
+              if [[ "$boot" != 1 ]]; then
+                echo "BOOT NOT READY"
+                result=1
+              else
+                pid="$(droid pidof system_server || true)"
+                echo "system_server PID: $pid"
+                if [[ -z "$pid" ]]; then result=1; fi
+                for check in $(seq 1 6); do
+                  sleep 10
+                  current="$(droid pidof system_server || true)"
+                  if [[ "$current" != "$pid" || -z "$current" ]]; then
+                    echo "System server not stable: $current"
+                    result=1
+                    break
+                  fi
+                  if packages="$(droid pm list packages android 2>&1)" && grep -Fxq 'package:android' <<< "$packages"; then
+                    echo "Package service read-only health check $check OK"
+                  else
+                    echo "Package service health check $check failed: $packages"
+                    result=1
+                    break
+                  fi
+                done
+              fi
+            } | tee "evidence/trial-$trial.txt"
+            # The pipeline runs its compound command in a subshell; determine status
+            # from six observed checks and stock system readiness, not exit alone.
+            if [[ "$(grep -c 'Package service read-only health check [1-6] OK' "evidence/trial-$trial.txt" || true)" != 6 ]]; then result=1; fi
+            docker exec gto-api28-control logcat -d -t 10000 > "evidence/trial-$trial-logcat.txt" || true
+            docker rm -f gto-api28-control >/dev/null || true
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GTO-API28-STOCK-READINESS-EVIDENCE
+          path: evidence/*.txt
+          retention-days: 2
