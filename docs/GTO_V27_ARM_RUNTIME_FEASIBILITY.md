@@ -15,3 +15,15 @@ Run [52422568846](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/5242256884
 ## Native core cross-build first attempt
 
 Run [52426490167](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52426490167), job 162175191344 failed in compile/link step. Artifact 18105112001 1,225 bytes SHA-256 `b1a06a257d624412ad85a802168d7e8ce1b1a1dab365311a74cad697f9d7cfdc`, independently downloaded and CRC verified. Native aarch64 Ubuntu clang 18.1.3 observed; official r28c NDK archive SHA verified; exact pinned original source and deterministic generated fixture/parser established. Linker failed because distro clang default runtime selects `-lgcc`, not available in the Android target sysroot. No Android core execution or app install attempted. Correction 79baa3fe16e67727200de7f3b62eebd7578d49ae explicitly selects compiler-rt and libunwind (not a host GNU runtime). New run 52430256402 pending. Existing actual API33 boot evidence remains valid, but no application coverage is inferred.
+
+## Actual native OCGCore execution on API28/29/33
+
+Run [52430256402](https://github.com/OGC52HZ/ygo-duel-th/actions/runs/52430256402), job 162187650705 all steps successful, source 79baa3fe16e67727200de7f3b62eebd7578d49ae. Artifact 18107680325 6,520 bytes SHA-256 `ac55c4055e8ba5953a79a1d03e47dead98c353ee0e2a91adf9528ed924bf12a4`, independently downloaded and ZIP CRC verified. Native host clang18 plus exact r28c NDK target sysroot/compiler-rt/libunwind produced actual Android ARM64 Bionic binaries (not official x64 NDK compiler output). Exact identical bytes received in all three containers: libocgcore.so `c5a47cd8e28b31a3b6c911e23e5f67366c1244268339eba50b2e77d6c14fffe9`, rule_presets_smoke `58f94e26f8a8a0b4472c9d43d670cc92df95452cac7e68c6a4a373e355542a6c`. Runtime native bridge 0; boot actual Android SDK and ABI checked. Exact official images:
+
+| API / Android | Platform image ID | Repository manifest digest | Observed outcome |
+|---|---|---|---|
+| 28 / 9 | 2fff35c4489390fd37d712b68c7a337ded546b6ebe639e7f2ac77bd258dc1164 | abb10857bb832ee96dbfc754a2cc1599b4913bebd3a9875a7d19f8ec3610c2c2 | boot + eight native core presets passed |
+| 29 / 10 | 4c8d5e14baae57ae6e9fb37b373965ec682f28a5b2074b51ecd6099325bf50d7 | e8961d954d38eb05485077f91118f893b6ca6800b48a1005c4763d06e3b14fc9 | boot + eight native core presets passed |
+| 33 / 13 | e4450fd64bbb56954297906128cb9da9a66ff8063c5b9cac5c3e1f95ab229333 | 5a42a569ee1d7c71796c0385e906cbaa4c3e0a162a56d9f26b29bdb1befac13b | boot + eight native core presets passed |
+
+All 24 actual runs passed the original API11 rule assertions with identical inputs and outputs: six-card MR1/MR2/GOAT hands, five-card MR3–5, four-card Speed, two Rush normal summons/refill, expected phase differences. The harness's historic summary string describes its original Linux usage; actual recorded container environment demonstrates Android native userspace execution. No APK install, full GTO UI, physical device, official AVD, full effects, or release acceptance asserted.
