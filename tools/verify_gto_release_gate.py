@@ -46,6 +46,11 @@ def validate_ledger(ledger,digest):
   elif key not in STATIC_CASES:
    require(kind in DEVICE_ENVIRONMENTS,key+" device behavior not verified")
  return True
+def validate_package_display(badging):
+ labels=[line for line in badging.splitlines() if line.startswith("application-label:")]
+ packages=[line for line in badging.splitlines() if line.startswith("package:")]
+ require(labels==["application-label:'GTO DUEL V27'"],"GTO V27 display label mismatch")
+ require(len(packages)==1 and re.match(r"^package: name='io\.github\.ogc52hz\.dmgxduel'(?:\s|$)",packages[0]),"GTO package identity mismatch")
 def validate_native_abi(badging):
  lines=re.findall(r"(?m)^native-code:.*$",badging)
  require(len(lines)==1 and re.fullmatch(r"native-code:\s*'arm64-v8a'\s*",lines[0]),"APK must contain only ARM64 native code")
@@ -125,7 +130,7 @@ def main():
   cert_hashes=re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})",certs)
   require(len(cert_hashes)==1 and cert_hashes[0].lower()==reviewed["release_signer_sha256"],"release signer mismatch")
   txt=subprocess.check_output([a.aapt,"dump","badging",str(a.apk)],text=True)
-  require("application-label:'GTO DUEL'" in txt and "package: name='io.github.ogc52hz.dmgxduel'" in txt,"GTO package/display mismatch")
+  validate_package_display(txt)
   require("sdkVersion:'28'" in txt and "targetSdkVersion:'36'" in txt,"Android SDK mismatch")
   validate_native_abi(txt)
   require("application-debuggable" not in txt,"debuggable package cannot be final release")
