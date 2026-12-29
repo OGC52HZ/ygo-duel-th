@@ -488,17 +488,31 @@ jobs:
               sleep 2
             done
             test "$val" = 27 || return 27
+            echo "App-written private AssetCopy marker: $val"
             dir="$(droid run-as "$pkg" cat files/working_dir)" || return 28
             case "$dir" in
               "/storage/emulated/0/Android/data/$pkg/files/EDOPro"|"/data/user/0/$pkg/files/EDOPro"|"/data/data/$pkg/files/EDOPro") ;;
               *) echo "Unexpected working directory $dir"; return 29 ;;
             esac
             echo "App-owned path: $dir"
+            # Inspect only the authored synthetic QA application's own copied assets.
+            # ReDroid's run-as mount namespace can reject its own emulated-storage
+            # FUSE path. The container administrator may inspect the backing path
+            # without changing any app permission, SELinux, file, or manifest.
+            local backing="$dir"
+            [[ "$dir" != "/storage/emulated/0/Android/data/$pkg/files/EDOPro" ]] || backing="/data/media/0/Android/data/$pkg/files/EDOPro"
             for f in cards.cdb deck/QA40.ydk config/strings.conf script/constant.lua; do
-              local expected actual
-              expected="$(unzip -p "$apk" "assets/defaults/$f" | sha256sum | cut -d' ' -f1)"
-              actual="$(droid run-as "$pkg" sha256sum "$dir/$f" | cut -d' ' -f1)"
-              test "$expected" = "$actual" || return 30
+              local expected actual raw
+              expected="$(unzip -p "$apk" "assets/defaults/$f" | sha256sum | cut -d' ' -f1)" || return 30
+              if raw="$(droid run-as "$pkg" sha256sum "$dir/$f" 2>&1)"; then
+                echo "Read by app UID: $f"
+              else
+                echo "run-as diagnostic: $raw"
+                raw="$(droid sha256sum "$backing/$f")" || return 30
+                echo "Independent synthetic container backing-file audit: $f"
+              fi
+              actual="${raw%% *}"
+              [[ "$actual" =~ ^[0-9a-f]{64}$ && "$expected" = "$actual" ]] || return 30
               echo "Asset exact $f $actual"
             done
             for i in $(seq 1 60); do
@@ -536,10 +550,14 @@ jobs:
             set -e
             cat "qa-evidence/container/api-$api-trial.txt"
             docker exec gto-arm-apk-fixture logcat -d -t 350 > "qa-evidence/container/api-$api-logcat.txt" 2>&1 || true
+            docker exec gto-arm-apk-fixture logcat -d -t 12000 | grep -E 'io\.github\.ogc52hz\.dmgxduel|AssetCopy|EpNativeActivity|EDOPro|AndroidRuntime|zygote64.*(Exec format error|Cannot relocate)' | tail -800 > "qa-evidence/container/api-$api-app-logcat.txt" || true
+            docker exec gto-arm-apk-fixture dumpsys activity activities > "qa-evidence/container/api-$api-activity.txt" 2>&1 || true
             echo "API $api status=$status" | tee -a qa-evidence/container/summary.txt
             [[ "$status" = 0 ]] || ok=0
             docker rm -f gto-arm-apk-fixture >/dev/null 2>&1 || true
             docker image rm "$image" >/dev/null 2>&1 || true
+            # Give the isolated Android services time to release binder devices.
+            sleep 10
           done
           test "$ok" = 1
       - name: Preserve text and synthetic UI evidence only (no APK, binary or private resources)
