@@ -33,7 +33,7 @@ jobs:
           sha256sum "$qemu"
           "$qemu" --version
           sudo update-binfmts --disable qemu-x86_64
-          sudo update-binfmts --install gto-qemu-x86_64 "$qemu" --offset 0 --magic '\\x7f\\x45\\x4c\\x46\\x02\\x01\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x3e\\x00' --mask '\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\x00\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xfe\\xff\\xff\\xff' --fix-binary yes --preserve yes
+          sudo update-binfmts --install gto-qemu-x86_64 "$qemu" --offset 0 --magic '\x7f\x45\x4c\x46\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00' --mask '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' --fix-binary yes --preserve yes
           cat /proc/sys/fs/binfmt_misc/gto-qemu-x86_64
           docker pull --platform linux/amd64 ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
           image="$(docker image inspect --format '{{.Id}}' ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09)"
