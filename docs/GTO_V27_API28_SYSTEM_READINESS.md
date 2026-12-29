@@ -1,0 +1,5 @@
+# API 28 startup environment isolation
+
+Run 52515582284 artifact 18152882194 downloaded separately: 365085 bytes, SHA-256 8b8ed09a163f08463d4a68e9d72d750762a1a304a81bcbf0b4b0c74fdfd1fe84; all 67 ZIP entries CRC verified. Android 9 logcat shows system_server abort inside system libbinder while Android stock system services are starting, and the package service reports a broken pipe before the game can be installed or launched. This is not a game process crash. Android 10 and 13 passed synthetic cold and warm startup with exact copied assets. Android 9 APK remains unverified.
+
+The separate stock readiness workflow commit ec8610bcd3ae49e2f227ff7bba97514c8e86a9b0 uses unchanged pinned API28 image on free native ARM runner, two fresh isolated boots, no APK copied/installed/launched, and passive package-service health observations. It does not alter binder, SELinux, application permissions, or the system image and does not attempt to reproduce or exploit a system crash. Results pending. If the stock control is unstable, use a supported Android 9 test device/emulator rather than weaken OS protections. No release readiness is inferred.
