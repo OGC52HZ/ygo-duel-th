@@ -1,0 +1,448 @@
+name: GTO V27 ARM Android container APK startup (synthetic, NOT release)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm-android-apk-fixture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-arm-apk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro-android
+          ref: 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+          path: upstream
+          sparse-checkout: |
+            /LICENSE
+            /COPYING
+            /.gitmodules
+            /jni/
+            /deps/
+            /build.gradle
+            /settings.gradle
+            /gradle.properties
+            /gradlew
+            /gradle/
+            /src/main/AndroidManifest.xml
+            /src/main/java/
+            /src/main/res/
+            !/src/main/res/raw/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/edopro
+          ref: a56b9bbb4b28ead5b69f2faf0040d35f9314982a
+          path: upstream/deps/edopro
+          sparse-checkout: |
+            /LICENSE
+            /COPYING
+            /.gitmodules
+            /gframe/
+            /notices/
+            /ocgcore
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          path: upstream/deps/edopro/ocgcore
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kcat/openal-soft
+          ref: f5e0eef34db3a3ab94b61a2f99f84f078ba947e7
+          path: deps-openal
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xiph/ogg
+          ref: bada45718453ac27b56773ae663f7e65112f6a6e
+          path: deps-ogg
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xiph/vorbis
+          ref: d22c3ab5f633460abc2532feee60ca0892134cbf
+          path: deps-vorbis
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xiph/flac
+          ref: f764434a39e8a8715d5871bb263189e5a7298280
+          path: deps-flac
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/irrlicht1-8-4
+          ref: 2d34ef898e59f5c0165b4bd13bd26d5c4e8756b5
+          path: deps-irr
+          sparse-checkout: |
+            /LICENSE
+            /COPYING
+            /include/
+            /source/Irrlicht/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: DuelingDomain/dueling-domain-engine
+          ref: 1e6940f98bc866483bb5dc6dabf7648849ac97e8
+          path: candidate
+          sparse-checkout: |
+            /packages/duel-server/domain-core/patches/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: edo9300/ygopro-core
+          ref: efc21aa433b88cd35b7c37db4072a35c58d9d435
+          path: candidate-core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lua/lua
+          ref: 75ea9ccbea7c4886f30da147fb67b693b2624c26
+          path: candidate-lua
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: freetype/freetype
+          ref: fbbcf50367403a6316a013b51690071198962920
+          path: deps-ft
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libevent/libevent
+          ref: 4c908dde58ef780eeefcc9df4db3063ca62ea862
+          path: deps-event
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: openssl/openssl
+          ref: 938b2b47eb2a7c2d12fd0f23aa14b560249883ca
+          path: openssl-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libgit2/libgit2
+          ref: 22ebbe6b04048de51b74d4735de48503f9f3a7b6
+          path: libgit2-source
+          persist-credentials: false
+      - name: Build signed authored fixture from pinned source and official x64 tools on ARM host
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          mkdir -p qa-evidence "$RUNNER_TEMP/gto-x64-build"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-x86_64
+          docker pull --platform linux/amd64 ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          image="$(docker image inspect --format '{{.Id}}' ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09)"
+          test "$image" = sha256:6226d003cc97b3276d3822186efd8a17356b0c186e7210dd1fd8fc71d2ec1969
+          docker image inspect --format 'image={{.Id}} architecture={{.Architecture}} digests={{json .RepoDigests}}' "$image"
+          cat > "$RUNNER_TEMP/gto-x64-build/build.sh" <<'GTO_EMULATED_BUILD'
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl git unzip zip xz-utils build-essential python3 python3-venv python3-pil pkg-config autoconf automake libtool perl ffmpeg file patch sudo libicu74 libssl3t64 zlib1g libstdc++6 libgcc-s1 libgomp1
+          git config --global --add safe.directory '*'
+          export HOME=/qa-temp/home
+          mkdir -p "$HOME"
+          git config --global --add safe.directory /work
+          # Individual source trees were checked out by Actions as the host runner.
+          for path in /work/upstream /work/upstream/deps/edopro /work/upstream/deps/edopro/ocgcore /work/upstream/deps/edopro/ocgcore/lua/src /work/deps-* /work/windbot /work/candidate* /work/openssl-source /work/libgit2-source; do
+            if test -d "$path"; then git config --global --add safe.directory "$path"; fi
+          done
+          export RUNNER_TEMP=/qa-temp
+          export GTO_ANDROID_SDK_TERMS_ACCEPTED=yes
+          bash tools/setup_authorized_local_qa_toolchain.sh /qa-temp/toolchain
+          # Only remove disposable verified download duplicates, not source or installed tools.
+          rm -rf /qa-temp/toolchain/downloads /qa-temp/toolchain/stage
+          export ANDROID_HOME=/qa-temp/toolchain/sdk
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export JAVA_HOME=/qa-temp/toolchain/jdk17
+          export DOTNET_ROOT=/qa-temp/toolchain/dotnet
+          export DOTNET_PROCESSOR_COUNT=2
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1
+          export PATH="$JAVA_HOME/bin:$DOTNET_ROOT:/qa-temp/toolchain/cmake-3.31.6/bin:/qa-temp/toolchain/ninja-1.13.2:$PATH"
+          export OS_NAME=linux USE_BUNDLED_FONT=1
+          # Emulated x64 toolchain may take longer; change only the two command time limits in this disposable checkout.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("tools/build_modern_aot_base.sh")
+          s=p.read_text()
+          assert s.count("timeout 12m dotnet publish")==2
+          p.write_text(s.replace("timeout 12m dotnet publish","timeout 40m dotnet publish"))
+          PY
+          echo "Reproduce tested original source dependency candidates without distribution"
+          set -euo pipefail
+          mkdir -p qa-evidence
+          test "$(git -C upstream rev-parse HEAD)" = 36517642ce8151d9e6e5fb1acb801dfa7a8ef1f5
+          test "$(git -C upstream/deps/edopro rev-parse HEAD)" = a56b9bbb4b28ead5b69f2faf0040d35f9314982a
+          test "$(git -C upstream/deps/edopro/ocgcore rev-parse HEAD)" = 9a0c558c2d686542f7914a6d529fd7aa57746aed
+          test "$(git -C upstream/deps/edopro/ocgcore/lua/src rev-parse HEAD)" = 6e22fedb74cf0c9b6656e9fce8b7331db847c605
+          test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg)
+          bash qa/openal_android/build.sh deps-openal "$ANDROID_HOME" "$RUNNER_TEMP/openal-qa" 2>&1 | tee qa-evidence/openal-build.log
+          bash qa/sfaudio_android/build.sh upstream upstream/deps/edopro deps-ogg deps-vorbis deps-flac "$RUNNER_TEMP/openal-qa" "$ANDROID_HOME" "$RUNNER_TEMP/sfaudio-qa" 2>&1 | tee qa-evidence/sfaudio-build.log
+          bash qa/irr_android/build.sh deps-irr "$ANDROID_HOME" "$RUNNER_TEMP/irr-qa" 2>&1 | tee qa-evidence/irr-build.log
+          bash qa/sqlite_android/build.sh "$ANDROID_HOME" "$RUNNER_TEMP/sqlite-qa" 2>&1 | tee qa-evidence/sqlite-build.log
+          python3 tools/patch_source_dependency_wiring.py upstream "$RUNNER_TEMP/sfaudio-qa" "$RUNNER_TEMP/irr-qa" "$RUNNER_TEMP/sqlite-qa" | tee qa-evidence/wiring.log
+          python3 tests/test_ftevent_source_wiring.py
+          bash qa/ft_event_android/build.sh deps-ft deps-event "$ANDROID_HOME" "$RUNNER_TEMP/ftevent-qa" 2>&1 | tee qa-evidence/ftevent-build.log
+          python3 tools/patch_ftevent_source_wiring.py upstream deps-ft deps-event "$RUNNER_TEMP/ftevent-qa" | tee qa-evidence/ftevent-wiring.log
+          mkdir -p upstream/src/main/assets/licenses/source-built-ftevent
+          cp -a "$RUNNER_TEMP/ftevent-qa/assets/licenses/." upstream/src/main/assets/licenses/source-built-ftevent/
+          df -h /work /qa-temp
+          
+          echo "Build and wire source transport candidate (not production)"
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git -C openssl-source show -s --format=%ct HEAD)"
+          bash tools/build_gto_openssl_candidate.sh openssl-source "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl" 2>&1 | tee qa-evidence/transport-openssl-build.log
+          bash tools/build_gto_ssh_transport_candidate.sh "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" libgit2-source "$RUNNER_TEMP/gto-ssh" 2>&1 | tee qa-evidence/transport-ssh-build.log
+          curl -fsSL --retry 3 https://curl.se/download/curl-8.24.0.tar.xz -o "$RUNNER_TEMP/curl-8.24.0.tar.xz"
+          bash tools/build_gto_curl_candidate.sh "$RUNNER_TEMP/curl-8.24.0.tar.xz" "$ANDROID_HOME" "$RUNNER_TEMP/gto-openssl/prefix" "$RUNNER_TEMP/gto-curl" 2>&1 | tee qa-evidence/transport-curl-build.log
+          llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          python3 tools/patch_transport_source_wiring.py --upstream upstream --curl "$RUNNER_TEMP/gto-curl/prefix" --openssl "$RUNNER_TEMP/gto-openssl/prefix" --ssh "$RUNNER_TEMP/gto-ssh/ssh-prefix" --git "$RUNNER_TEMP/gto-ssh/git-prefix" --llvm "$llvm" | tee qa-evidence/transport-wiring.txt
+          mkdir -p upstream/src/main/assets/licenses/source-built-transport qa-evidence/transport
+          cp "$RUNNER_TEMP/gto-curl/source/curl-8.24.0/COPYING" upstream/src/main/assets/licenses/source-built-transport/curl-COPYING.txt
+          cp openssl-source/LICENSE.txt upstream/src/main/assets/licenses/source-built-transport/openssl-LICENSE.txt
+          cp libgit2-source/COPYING upstream/src/main/assets/licenses/source-built-transport/libgit2-COPYING.txt
+          cp "$RUNNER_TEMP/gto-ssh/download/source/COPYING" upstream/src/main/assets/licenses/source-built-transport/libssh2-COPYING.txt
+          cp "$RUNNER_TEMP/gto-ssh/download/source/debian/copyright" upstream/src/main/assets/licenses/source-built-transport/libssh2-debian-copyright.txt
+          sha256sum upstream/src/main/assets/licenses/source-built-transport/* > qa-evidence/transport-notice-sha.txt
+          cp "$RUNNER_TEMP/gto-ssh/evidence/native-sha.txt" qa-evidence/transport/ssh-native-sha.txt
+          cp "$RUNNER_TEMP/gto-ssh/evidence/git-config.txt" qa-evidence/transport/git-config.txt
+          cp "$RUNNER_TEMP/gto-curl/evidence/identities.txt" qa-evidence/transport/curl-identities.txt
+          df -h /work /qa-temp
+          
+          echo "Integrate pinned original recovery fixes and OFL Thai-Latin font"
+          set -euo pipefail
+          python3 tools/patch_client_looper.py upstream
+          g++ -std=c++17 -O2 -I upstream/deps/edopro/gframe tests/test_bufferio_utf16.cpp -o "$RUNNER_TEMP/bufferio-original"
+          "$RUNNER_TEMP/bufferio-original" | tee qa-evidence/bufferio-original.log
+          python3 tools/patch_client_utf16_traits.py upstream
+          g++ -std=c++17 -O2 -DDMGX_NEW_TRAITS -I upstream/deps/edopro/gframe tests/test_bufferio_utf16.cpp -o "$RUNNER_TEMP/bufferio-patched"
+          "$RUNNER_TEMP/bufferio-patched" | tee qa-evidence/bufferio-patched.log
+          cmp qa-evidence/bufferio-original.log qa-evidence/bufferio-patched.log
+          python3 tools/patch_side_multiset.py upstream
+          python3 tools/patch_startup.py upstream
+          python3 tools/patch_storage.py upstream
+          python3 tools/patch_native_extract.py upstream
+          python3 tools/patch_voice.py upstream
+          python3 tools/patch_replay.py upstream
+          python3 tools/patch_surrender_guard.py upstream
+          python3 ffa/install-module.py upstream
+          python3 tools/patch_diagnostics.py upstream --source-revision "$(git rev-parse HEAD)"
+          python3 tools/patch_picture_import.py upstream
+          python3 tools/patch_asset_repair.py upstream
+          python3 tools/patch_gto_native_branding.py upstream | tee qa-evidence/native-branding-source.txt
+          python3 tools/patch_dmgx_icon.py android upstream
+          mkdir -p "$RUNNER_TEMP/noto-deb" qa-evidence/font upstream/src/main/assets/defaults upstream/src/main/assets/update
+          touch upstream/src/main/assets/{index.txt,filelist.txt,indexu.txt,filelistu.txt}
+          curl --fail --retry 4 --location https://deb.debian.org/debian/pool/main/f/fonts-noto/fonts-noto-core_20201225-2_all.deb -o "$RUNNER_TEMP/noto.deb"
+          echo "97978d09b68445fcf85342b106cd2e812d7813e3d5626f9884a5f344c3a55973  $RUNNER_TEMP/noto.deb" | sha256sum -c -
+          dpkg-deb --fsys-tarfile "$RUNNER_TEMP/noto.deb" | tar -x -C "$RUNNER_TEMP/noto-deb" ./usr/share/fonts/truetype/noto/NotoSans-Regular.ttf ./usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf ./usr/share/doc/fonts-noto-core/copyright
+          python3 -m venv "$RUNNER_TEMP/fonttools-venv"
+          "$RUNNER_TEMP/fonttools-venv/bin/python" -m pip install --disable-pip-version-check 'fonttools==4.61.1'
+          "$RUNNER_TEMP/fonttools-venv/bin/python" tools/patch_bundled_thai_font.py upstream "$RUNNER_TEMP/noto-deb" qa-evidence/font
+          git -C upstream diff --check -- . ':!deps/curl/include' ':!deps/libgit2/include' ':!deps/openssl/include'
+          git -C upstream/deps/edopro diff --check
+          git -C upstream diff -- jni/Android.mk deps/sfAudio/Android.mk deps/freetype/Android.mk deps/libevent/Android.mk > qa-evidence/wiring.patch
+          df -h /work /qa-temp
+          
+          echo "Compile original native ARM64 client with matching source-built font/event headers"
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          (cd upstream && "$ndk/ndk-build" -j2 APP_ABI=arm64-v8a APP_PLATFORM=android-28 APP_STL=c++_static APP_OPTIM=release APP_STRIP_MODE=none APP_LDFLAGS='-Wl,-z,max-page-size=16384,-z,common-page-size=16384') 2>&1 | tee qa-evidence/native-client-build.log
+          llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for lib in libEDOProClient.so libassetcopier.so libocgcore.so libopenal.so; do
+            test -f "upstream/libs/arm64-v8a/$lib"
+            "$llvm/llvm-readelf" -d "upstream/libs/arm64-v8a/$lib" > "qa-evidence/$lib.dynamic.txt"
+            sha256sum "upstream/libs/arm64-v8a/$lib"
+          done
+          grep -F 'Shared library: [libopenal.so]' qa-evidence/libEDOProClient.so.dynamic.txt
+          grep -F 'Shared library: [libocgcore.so]' qa-evidence/libEDOProClient.so.dynamic.txt
+          ! grep -F '[libc++_shared.so]' qa-evidence/*.dynamic.txt
+          echo "43c7b0b0a13c1be4ce5b976fc6a55029849324e90fdac01e1d2694c4487342e8  upstream/libs/arm64-v8a/libopenal.so" | sha256sum -c -
+          python3 - <<'PY' | tee qa-evidence/final-structural.txt
+          import pathlib,hashlib,struct,re
+          root=pathlib.Path("upstream/libs/arm64-v8a")
+          names={p.name for p in root.glob("*.so")}
+          assert names=={"libEDOProClient.so","libassetcopier.so","libocgcore.so","libopenal.so"},names
+          for p in sorted(root.glob("*.so")):
+              b=p.read_bytes();assert b[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",b,18)[0]==183
+              off=struct.unpack_from("<Q",b,32)[0];ents,num=struct.unpack_from("<HH",b,54)
+              ph=[struct.unpack_from("<IIQQQQQQ",b,off+i*ents) for i in range(num)]
+              assert all(x[-1]>=16384 for x in ph if x[0]==1),p
+              relro=[x[3]+x[6] for x in ph if x[0]==0x6474e552]
+              assert relro and all(end%16384==0 for end in relro),(p,relro)
+              print("PASS",p.name,hashlib.sha256(b).hexdigest(),"LOAD>=16KiB RELRO",relro)
+          cpp=pathlib.Path("upstream/deps/edopro/gframe/CGUITTFont/bundled_font.cpp").read_text()
+          font=bytes(int(x) for x in re.findall(r"\d+",cpp.split("= {",1)[1].split("};",1)[0]))[:-1]
+          assert hashlib.sha256(font).hexdigest()=="b69953e421b7e20ac633214ea248c80f154e7f575beb97886ea00f419e69c939"
+          assert font in (root/"libEDOProClient.so").read_bytes()
+          print("PASS OFL Thai-Latin font embedded; full app/physical test NOT performed")
+          PY
+          df -h /work /qa-temp
+          
+          echo "Rebuild optional FFA and independently repeat pinned AOT build, assemble internal code-only base"
+          set -euo pipefail
+          bash tools/build_modern_aot_base.sh upstream windbot candidate candidate-core candidate-lua 2>&1 | tee qa-evidence/aot-base-build.log
+          df -h /work /qa-temp
+          
+          echo "Generate original native UI and AI fixture, sign with disposable QA key"
+          set -euo pipefail
+          /usr/bin/python3 -c 'import PIL;print(PIL.__version__)' || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-pil)
+          apk=upstream/build/outputs/apk/debug/EDOPro-debug.apk
+          /usr/bin/python3 tools/android_windbot_modern_qa.py prepare "$apk" "$RUNNER_TEMP/fixture-unsigned.apk" upstream/libs/arm64-v8a | tee qa-evidence/fixture-prepare.txt
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/zipalign" -f -P 16 4 "$RUNNER_TEMP/fixture-unsigned.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          keytool -genkeypair -keyalg RSA -keysize 2048 -validity 7 -alias synthetic-ci -keystore "$RUNNER_TEMP/synthetic.jks" -storepass synthetic-test-only -keypass synthetic-test-only -dname 'CN=Disposable modern synthetic QA' >/dev/null
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/synthetic.jks" --ks-pass pass:synthetic-test-only --key-pass pass:synthetic-test-only --out "$RUNNER_TEMP/fixture.apk" "$RUNNER_TEMP/fixture-aligned.apk"
+          "$bt/apksigner" verify --verbose "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-signature.txt
+          "$bt/zipalign" -c -P 16 4 "$RUNNER_TEMP/fixture.apk"
+          sha256sum "$RUNNER_TEMP/fixture.apk" | tee qa-evidence/fixture-sha.txt
+          df -h /work /qa-temp
+          
+          GTO_EMULATED_BUILD
+          docker run --rm --platform linux/amd64 --cpus 2 \
+            -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/gto-x64-build:/qa-temp" \
+            -w /work "$image" bash /qa-temp/build.sh 2>&1 | tee qa-evidence/arm-x64-build.txt
+          test -f "$RUNNER_TEMP/gto-x64-build/fixture.apk"
+          # Discard only temporary toolchain/compile data in the dedicated owned directory.
+          sudo find "$RUNNER_TEMP/gto-x64-build" -mindepth 1 -maxdepth 1 ! -name fixture.apk -exec rm -rf -- {} +
+          sudo chown -R "$(id -u):$(id -g)" qa-evidence
+          df -h
+      - name: Test exact same-run signed synthetic APK cold and warm on native ARM Android containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          apk="$RUNNER_TEMP/gto-x64-build/fixture.apk"
+          test -f "$apk"
+          pkg=io.github.ogc52hz.dmgxduel
+          mkdir -p qa-evidence/container
+          trap 'docker rm -f gto-arm-apk-fixture >/dev/null 2>&1 || true' EXIT
+          trial() {
+            local api="$1" image="$2" sha="$3" id val act dir
+            echo "Native ARM Android container API $api; synthetic APK, not physical or AVD"
+            docker pull --platform linux/arm64 "$image" || return 11
+            id="$(docker image inspect --format '{{.Id}}' "$image")" || return 12
+            test "$id" = "sha256:$sha" || return 13
+            docker image inspect --format 'image={{.Id}} architecture={{.Architecture}} digests={{json .RepoDigests}}' "$id"
+            docker run -d --rm --name gto-arm-apk-fixture --privileged --network none "$id" androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true androidboot.redroid_width=1024 androidboot.redroid_height=640 androidboot.redroid_dpi=160 || return 14
+            droid() { docker exec gto-arm-apk-fixture "$@"; }
+            val=''
+            for i in $(seq 1 90); do
+              val="$(droid getprop sys.boot_completed 2>/dev/null || true)"
+              [[ "$val" == 1 ]] && break
+              sleep 3
+            done
+            test "$val" = 1 || return 15
+            test "$(droid getprop ro.build.version.sdk)" = "$api" || return 16
+            droid getprop ro.product.cpu.abilist | grep -w arm64-v8a || return 17
+            test "$(droid getprop ro.dalvik.vm.native.bridge)" = 0 || return 18
+            droid getprop ro.build.fingerprint
+            droid getconf PAGE_SIZE || true
+            test -z "$(droid pm list packages "$pkg")" || return 19
+            docker cp "$apk" gto-arm-apk-fixture:/data/local/tmp/fixture.apk || return 20
+            chmod 644 "$apk" || true
+            droid chmod 644 /data/local/tmp/fixture.apk || return 21
+            droid sha256sum /data/local/tmp/fixture.apk || return 22
+            test "$(droid sha256sum /data/local/tmp/fixture.apk | cut -d' ' -f1)" = "$(sha256sum "$apk" | cut -d' ' -f1)" || return 23
+            droid pm install /data/local/tmp/fixture.apk | tee "qa-evidence/container/api-$api-install.txt" || return 24
+            grep -Fx Success "qa-evidence/container/api-$api-install.txt" || return 25
+            droid input keyevent 82 || true
+            droid wm dismiss-keyguard || true
+            droid wm size 1024x640 || true
+            droid wm density 160 || true
+            droid am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tee "qa-evidence/container/api-$api-launch.txt" || return 26
+            for i in $(seq 1 90); do
+              val="$(droid run-as "$pkg" cat files/assets_copied 2>/dev/null || true)"
+              [[ "$val" = 27 ]] && break
+              sleep 2
+            done
+            test "$val" = 27 || return 27
+            dir="$(droid run-as "$pkg" cat files/working_dir)" || return 28
+            case "$dir" in
+              "/storage/emulated/0/Android/data/$pkg/files/EDOPro"|"/data/user/0/$pkg/files/EDOPro"|"/data/data/$pkg/files/EDOPro") ;;
+              *) echo "Unexpected working directory $dir"; return 29 ;;
+            esac
+            echo "App-owned path: $dir"
+            for f in cards.cdb deck/QA40.ydk config/strings.conf script/constant.lua; do
+              local expected actual
+              expected="$(unzip -p "$apk" "assets/defaults/$f" | sha256sum | cut -d' ' -f1)"
+              actual="$(droid run-as "$pkg" sha256sum "$dir/$f" | cut -d' ' -f1)"
+              test "$expected" = "$actual" || return 30
+              echo "Asset exact $f $actual"
+            done
+            for i in $(seq 1 60); do
+              act="$(droid dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true)"
+              [[ "$act" == *"$pkg"*EpNativeActivity* ]] && break
+              sleep 2
+            done
+            printf '%s\n' "$act"
+            [[ "$act" == *"$pkg"*EpNativeActivity* ]] || return 31
+            sleep 60
+            droid pidof "$pkg" || return 32
+            act="$(droid dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true)"
+            [[ "$act" == *"$pkg"*EpNativeActivity* ]] || return 33
+            docker exec gto-arm-apk-fixture screencap -p > "qa-evidence/container/api-$api-cold.png" || return 34
+            droid am force-stop "$pkg" || return 35
+            droid am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" || return 36
+            sleep 20
+            test "$(droid run-as "$pkg" cat files/assets_copied)" = 27 || return 37
+            droid pidof "$pkg" || return 38
+            act="$(droid dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true)"
+            [[ "$act" == *"$pkg"*EpNativeActivity* ]] || return 39
+            docker exec gto-arm-apk-fixture screencap -p > "qa-evidence/container/api-$api-warm.png" || return 40
+            echo "PASS APK installed, exact authored assets copied, native activity cold and warm resumed (no gameplay assertion)"
+          }
+          ok=1
+          for entry in \
+           '33 redroid/redroid@sha256:5a42a569ee1d7c71796c0385e906cbaa4c3e0a162a56d9f26b29bdb1befac13b e4450fd64bbb56954297906128cb9da9a66ff8063c5b9cac5c3e1f95ab229333' \
+           '28 redroid/redroid@sha256:abb10857bb832ee96dbfc754a2cc1599b4913bebd3a9875a7d19f8ec3610c2c2 2fff35c4489390fd37d712b68c7a337ded546b6ebe639e7f2ac77bd258dc1164' \
+           '29 redroid/redroid@sha256:e8961d954d38eb05485077f91118f893b6ca6800b48a1005c4763d06e3b14fc9 4c8d5e14baae57ae6e9fb37b373965ec682f28a5b2074b51ecd6099325bf50d7'; do
+            read -r api image sha <<< "$entry"
+            set +e
+            trial "$api" "$image" "$sha" > "qa-evidence/container/api-$api-trial.txt" 2>&1
+            status=$?
+            set -e
+            cat "qa-evidence/container/api-$api-trial.txt"
+            docker exec gto-arm-apk-fixture logcat -d -t 350 > "qa-evidence/container/api-$api-logcat.txt" 2>&1 || true
+            echo "API $api status=$status" | tee -a qa-evidence/container/summary.txt
+            [[ "$status" = 0 ]] || ok=0
+            docker rm -f gto-arm-apk-fixture >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true
+          done
+          test "$ok" = 1
+      - name: Preserve text and synthetic UI evidence only (no APK, binary or private resources)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-ARM-Android-APK-startup-EVIDENCE-ONLY
+          path: |
+            qa-evidence/**/*.txt
+            qa-evidence/**/*.log
+            qa-evidence/**/*.patch
+            qa-evidence/container/*.png
+          retention-days: 2
+          if-no-files-found: warn
