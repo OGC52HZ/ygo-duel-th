@@ -1,0 +1,238 @@
+name: GTO V27 native ARM host WindBot AOT (synthetic component)
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-native-arm-windbot-aot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-arm-aot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ProjectIgnis/windbot
+          ref: bffe6b62679c8b2fafea8f59740e03a132517da4
+          path: windbot
+          persist-credentials: false
+      - name: Prepare exact native ARM SDK and original x64 Android NDK linker
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/aot-native-arm" "$RUNNER_TEMP/amd64-root"
+          exec > >(tee evidence/toolchain.txt) 2>&1
+          test "$(uname -m)" = aarch64
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-x86_64
+          qemu-x86_64-static --version
+          # Checksum from the release asset page. Install only x86_64 interpreter on this disposable ARM runner.
+          curl -fsSL --retry 2 'https://github.com/tonistiigi/binfmt/releases/download/deploy%2Fv10.2.3-68/qemu_v10.2.3_linux-arm64.tar.gz' -o "$RUNNER_TEMP/qemu-new.tar.gz"
+          echo "ca19f8d202b977904f70fa6464b5ef9439740951d40f89730d2f2981f853bfaa  $RUNNER_TEMP/qemu-new.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/qemu-new"
+          tar -xzf "$RUNNER_TEMP/qemu-new.tar.gz" -C "$RUNNER_TEMP/qemu-new"
+          qemu="$(find "$RUNNER_TEMP/qemu-new" -type f -name qemu-x86_64 -print -quit)"
+          test -x "$qemu"
+          file "$qemu"
+          sha256sum "$qemu"
+          "$qemu" --version
+          sudo update-binfmts --disable qemu-x86_64
+          sudo update-binfmts --install gto-qemu-x86_64 "$qemu" --offset 0 --magic '\x7f\x45\x4c\x46\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00' --mask '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' --fix-binary yes --preserve yes
+          cat /proc/sys/fs/binfmt_misc/gto-qemu-x86_64
+          docker pull --platform linux/amd64 ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          image="$(docker image inspect --format '{{.Id}}' ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09)"
+          test "$image" = sha256:6226d003cc97b3276d3822186efd8a17356b0c186e7210dd1fd8fc71d2ec1969
+          cid="$(docker create --platform linux/amd64 "$image")"
+          docker export "$cid" | tar -xf - --no-same-owner --exclude=dev --exclude=proc --exclude=sys -C "$RUNNER_TEMP/amd64-root"
+          docker rm "$cid"
+          echo "QEMU_LD_PREFIX=$RUNNER_TEMP/amd64-root" >> "$GITHUB_ENV"
+          export QEMU_LD_PREFIX="$RUNNER_TEMP/amd64-root"
+          curl -fsSL --retry 2 https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json -o "$RUNNER_TEMP/dotnet-release.json"
+          url=https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz
+          expected="$(python3 - "$RUNNER_TEMP/dotnet-release.json" "$url" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1])); u=sys.argv[2]
+          a={f["hash"] for r in d["releases"] for s in r.get("sdks",[]) if s["version"]=="10.0.405" for f in s["files"] if f.get("url")==u and f.get("rid")=="linux-arm64"}
+          assert len(a)==1
+          h=a.pop(); assert len(h)==128 and all(c in "0123456789abcdef" for c in h)
+          print(h)
+          PY
+          )"
+          curl -fsSL --retry 2 "$url" -o "$RUNNER_TEMP/dotnet-arm.tar.gz"
+          echo "$expected  $RUNNER_TEMP/dotnet-arm.tar.gz" | sha512sum -c -
+          mkdir "$RUNNER_TEMP/dotnet-arm"
+          tar -xzf "$RUNNER_TEMP/dotnet-arm.tar.gz" -C "$RUNNER_TEMP/dotnet-arm"
+          rm "$RUNNER_TEMP/dotnet-arm.tar.gz"
+          file "$RUNNER_TEMP/dotnet-arm/dotnet"
+          "$RUNNER_TEMP/dotnet-arm/dotnet" --info
+          echo "$RUNNER_TEMP/dotnet-arm" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet-arm" >> "$GITHUB_ENV"
+          curl -fsSL --retry 2 https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+          echo "dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f  $RUNNER_TEMP/ndk.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/ndk.zip"
+          ndk="$RUNNER_TEMP/android-ndk-r28c"
+          llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "$llvm" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          echo "GTO_LLVM_PATH=$llvm" >> "$GITHUB_ENV"
+          "$llvm/clang" --version
+          printf 'int main(void){return 0;}\n' > "$RUNNER_TEMP/aot-native-arm/witness.c"
+          "$llvm/aarch64-linux-android28-clang" "$RUNNER_TEMP/aot-native-arm/witness.c" -o "$RUNNER_TEMP/aot-native-arm/witness"
+          file "$RUNNER_TEMP/aot-native-arm/witness"
+          readelf -h "$RUNNER_TEMP/aot-native-arm/witness"
+      - name: Build exact original patched WindBot twice on native ARM .NET host
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/native-aot-build.txt) 2>&1
+          test "$(git -C windbot rev-parse HEAD)" = bffe6b62679c8b2fafea8f59740e03a132517da4
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1
+          export PATH="$DOTNET_ROOT:$GTO_LLVM_PATH:$PATH"
+          file "$(command -v dotnet)"
+          test "$(dotnet --version)" = 10.0.405
+          python3 tools/patch_windbot_aot_poc.py windbot
+          cat > windbot/net8/Directory.Build.props <<'XML'
+          <Project>
+            <PropertyGroup>
+              <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+              <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+              <BaseOutputPath>bin/$(MSBuildProjectName)/</BaseOutputPath>
+            </PropertyGroup>
+          </Project>
+          XML
+          test ! -e global.json
+          printf '%s\n' '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}' > global.json
+          for n in first repeat; do
+            if [[ "$n" = repeat ]]; then
+              rm -rf windbot/net8/obj/WindBotAndroidAot windbot/net8/bin/WindBotAndroidAot
+            fi
+            timeout 12m dotnet publish windbot/net8/WindBotAndroidAot.csproj -c Release -r linux-bionic-arm64 -p:PublishAot=true -p:RuntimeFrameworkVersion=10.0.16 -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true --source https://api.nuget.org/v3/index.json --output "$RUNNER_TEMP/aot-native-arm/$n"
+            test -f "$RUNNER_TEMP/aot-native-arm/$n/Windbot.so"
+            sha256sum "$RUNNER_TEMP/aot-native-arm/$n/Windbot.so"
+          done
+          cmp "$RUNNER_TEMP/aot-native-arm/first/Windbot.so" "$RUNNER_TEMP/aot-native-arm/repeat/Windbot.so"
+          so="$RUNNER_TEMP/aot-native-arm/first/Windbot.so"
+          file "$so"; readelf -h -l -d "$so"
+          nm -D --defined-only "$so" | tee evidence/exports.txt
+          for sym in dmgx_wb_init dmgx_wb_add_database dmgx_wb_database_count dmgx_wb_run; do grep -E " $sym$" evidence/exports.txt; done
+          python3 - "$so" <<'PY'
+          import struct,sys,pathlib
+          s=pathlib.Path(sys.argv[1]).read_bytes()
+          assert s[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",s,18)[0]==183
+          off=struct.unpack_from("<Q",s,32)[0];size,num=struct.unpack_from("<HH",s,54)
+          ph=[struct.unpack_from("<IIQQQQQQ",s,off+i*size) for i in range(num)]
+          assert all(x[-1]>=16384 for x in ph if x[0]==1)
+          relro=[x[3]+x[6] for x in ph if x[0]==0x6474e552]
+          assert relro and all(end%16384==0 for end in relro)
+          print("PASS same-run source-built AArch64 native AOT with 16KiB structural checks; not APK or AI gameplay")
+          PY
+      - name: Prepare exact Android SQLite dependency and synthetic data-load witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$GTO_LLVM_PATH:$PATH"
+          out="$RUNNER_TEMP/aot-native-arm"
+          cp "$out/first/Windbot.so" "$out/libwindbotaot.so"
+          curl -fsSL --retry 2 https://api.nuget.org/v3-flatcontainer/sqlitepclraw.lib.e_sqlite3.android/2.1.14/sqlitepclraw.lib.e_sqlite3.android.2.1.14.nupkg -o "$out/sqlite.nupkg"
+          echo "ca0abf7f28d6559c8cf7b767a70ef6ec2109cb9bdd93dfe6266c65d893788fdf  $out/sqlite.nupkg" | sha256sum -c -
+          python3 - "$out" <<'PY'
+          import sys,zipfile,hashlib,io,pathlib,sqlite3
+          p=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(p/"sqlite.nupkg") as z:
+              aar=z.read("lib/net6.0-android31.0/SQLitePCLRaw.lib.e_sqlite3.android.aar")
+          with zipfile.ZipFile(io.BytesIO(aar)) as z:
+              data=z.read("jni/arm64-v8a/libe_sqlite3.so")
+          assert hashlib.sha256(data).hexdigest()=="a578840c80adc0f319f05bef43f798ebe0b38bcb3e9526f925f700e16f5b1d9b"
+          (p/"libe_sqlite3.so").write_bytes(data)
+          with sqlite3.connect(p/"cards.cdb") as db:
+              db.execute("CREATE TABLE datas(id INTEGER PRIMARY KEY,ot INTEGER,alias INTEGER,setcode INTEGER,type INTEGER,atk INTEGER,def INTEGER,level INTEGER,race INTEGER,attribute INTEGER,category INTEGER)")
+              db.execute("CREATE TABLE texts(id INTEGER PRIMARY KEY,name TEXT,desc TEXT,"+",".join(f"str{i} TEXT" for i in range(1,17))+")")
+              for i in range(180):
+                  code=900000000+i
+                  db.execute("INSERT INTO datas VALUES(?,?,?,?,?,?,?,?,?,?,?)",(code,3,0,0,17,1200+100*(i%9),1000,4,1,1,0))
+                  db.execute("INSERT INTO texts VALUES("+",".join("?"*19)+")",(code,f"QA CARD {i:03}","Locally authored synthetic normal fixture.",*[""]*16))
+              assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+          PY
+          cat > "$out/aot-witness.c" <<'C'
+          #include <stdio.h>
+          #include <dlfcn.h>
+          #include <string.h>
+          typedef int (*argfn)(const char*,int);
+          typedef int (*countfn)(void);
+          int main(int argc,char**argv) {
+            if(argc!=2) return 2;
+            void *lib=dlopen("./libwindbotaot.so",RTLD_NOW|RTLD_LOCAL);
+            if(!lib){fprintf(stderr,"dlopen: %s\n",dlerror());return 3;}
+            argfn add=(argfn)dlsym(lib,"dmgx_wb_add_database");
+            countfn count=(countfn)dlsym(lib,"dmgx_wb_database_count");
+            if(!add||!count||!dlsym(lib,"dmgx_wb_init")||!dlsym(lib,"dmgx_wb_run")) return 4;
+            int r=add(argv[1],strlen(argv[1]));
+            int n=count();
+            printf("add=%d count=%d\n",r,n);
+            return (r==0&&n==180)?0:5;
+          }
+          C
+          "$GTO_LLVM_PATH/aarch64-linux-android28-clang" "$out/aot-witness.c" -ldl -o "$out/aot-witness"
+          sha256sum "$out/libwindbotaot.so" "$out/libe_sqlite3.so" "$out/cards.cdb" "$out/aot-witness" | tee evidence/witness-hashes.txt
+      - name: Run actual native ARM Android component data-load on 9 10 13
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          out="$RUNNER_TEMP/aot-native-arm"
+          trap 'docker rm -f gto-aot-witness >/dev/null 2>&1 || true' EXIT
+          trial() {
+            local api="$1" image="$2" sha="$3" id val
+            docker pull --platform linux/arm64 "$image" || return 11
+            id="$(docker image inspect --format '{{.Id}}' "$image")" || return 12
+            test "$id" = "sha256:$sha" || return 13
+            docker run -d --rm --name gto-aot-witness --privileged --network none "$id" androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true || return 14
+            for i in $(seq 1 90); do
+              val="$(docker exec gto-aot-witness getprop sys.boot_completed 2>/dev/null || true)"
+              [[ "$val" == 1 ]] && break
+              sleep 3
+            done
+            test "$val" = 1 || return 15
+            test "$(docker exec gto-aot-witness getprop ro.build.version.sdk)" = "$api" || return 16
+            docker exec gto-aot-witness getprop ro.product.cpu.abilist | grep -w arm64-v8a || return 17
+            test "$(docker exec gto-aot-witness getprop ro.dalvik.vm.native.bridge)" = 0 || return 18
+            docker exec gto-aot-witness mkdir -p /data/local/tmp/gto-aot || return 19
+            for f in libwindbotaot.so libe_sqlite3.so cards.cdb aot-witness; do
+              docker cp "$out/$f" "gto-aot-witness:/data/local/tmp/gto-aot/$f" || return 20
+              test "$(docker exec gto-aot-witness sha256sum "/data/local/tmp/gto-aot/$f" | cut -d' ' -f1)" = "$(sha256sum "$out/$f" | cut -d' ' -f1)" || return 21
+            done
+            docker exec gto-aot-witness chmod 700 /data/local/tmp/gto-aot/aot-witness || return 22
+            docker exec gto-aot-witness /system/bin/sh -c 'cd /data/local/tmp/gto-aot && LD_LIBRARY_PATH=$PWD ./aot-witness "$PWD/cards.cdb"' || return 23
+            echo "PASS native Android API $api original patched WindBot synthetic data ingestion; not full APK or duel"
+          }
+          all_ok=1
+          for entry in \
+            '33 redroid/redroid@sha256:5a42a569ee1d7c71796c0385e906cbaa4c3e0a162a56d9f26b29bdb1befac13b e4450fd64bbb56954297906128cb9da9a66ff8063c5b9cac5c3e1f95ab229333' \
+            '28 redroid/redroid@sha256:abb10857bb832ee96dbfc754a2cc1599b4913bebd3a9875a7d19f8ec3610c2c2 2fff35c4489390fd37d712b68c7a337ded546b6ebe639e7f2ac77bd258dc1164' \
+            '29 redroid/redroid@sha256:e8961d954d38eb05485077f91118f893b6ca6800b48a1005c4763d06e3b14fc9 4c8d5e14baae57ae6e9fb37b373965ec682f28a5b2074b51ecd6099325bf50d7'; do
+            read -r api image sha <<< "$entry"
+            set +e
+            trial "$api" "$image" "$sha" > "evidence/api-$api.txt" 2>&1
+            status=$?
+            set -e
+            cat "evidence/api-$api.txt"
+            echo "API $api status=$status" | tee -a evidence/runtime-summary.txt
+            [[ "$status" = 0 ]] || all_ok=0
+            docker rm -f gto-aot-witness >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true
+          done
+          test "$all_ok" = 1
+      - name: Preserve text evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-ARM-host-AOT-component-EVIDENCE-ONLY
+          path: evidence/*.txt
+          retention-days: 2
