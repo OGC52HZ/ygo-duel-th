@@ -1,0 +1,53 @@
+name: GTO V27 official x64 build-tool feasibility on ARM host
+on:
+  push:
+    branches: [v27-thai-recovery]
+    paths: ['.github/workflows/gto-v27-arm-x64-buildtool-feasibility.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  toolchain:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 14
+    steps:
+      - name: Test official x64 Android NDK under standard userspace architecture support
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/ndk-witness"
+          exec > >(tee evidence/x64-tool-on-arm.txt) 2>&1
+          uname -m
+          test "$(uname -m)" = aarch64
+          # Standard Ubuntu multi-architecture userspace support on the
+          # disposable free CI runner, not nested hardware virtualization.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-x86_64
+          cat /proc/sys/fs/binfmt_misc/qemu-x86_64
+          docker pull --platform linux/amd64 ubuntu:24.04
+          id="$(docker image inspect --format '{{.Id}}' ubuntu:24.04)"
+          docker image inspect --format 'image={{.Id}} architecture={{.Architecture}} digests={{json .RepoDigests}}' "$id"
+          test "$(docker image inspect --format '{{.Architecture}}' "$id")" = amd64
+          curl -fsSL --retry 2 --max-time 420 https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+          echo 'dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f  '"$RUNNER_TEMP/ndk.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/ndk.zip" 'android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/*' -d "$RUNNER_TEMP/ndk-witness"
+          rm "$RUNNER_TEMP/ndk.zip"
+          printf '%s\n' '#include <stdio.h>' 'int main(void){puts("GTO authored ARM target witness");return 0;}' > "$RUNNER_TEMP/ndk-witness/witness.c"
+          docker run --rm --platform linux/amd64 --network none -v "$RUNNER_TEMP/ndk-witness:/work" "$id" /bin/bash -ec '
+            test "$(uname -m)" = x86_64
+            cd /work
+            bin=android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/bin
+            "$bin/clang" --version
+            "$bin/aarch64-linux-android28-clang" -Wl,-z,max-page-size=16384,-z,common-page-size=16384 witness.c -o witness
+            "$bin/llvm-readelf" -h -l witness
+          '
+          sha256sum "$RUNNER_TEMP/ndk-witness/witness"
+          file "$RUNNER_TEMP/ndk-witness/witness"
+          echo 'PASS official x64 NDK compiler produced ARM Android target on ARM host using standard x64 userspace emulation; not app build or runtime'
+      - name: Preserve capability evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTO-V27-x64-tool-arm-EVIDENCE-ONLY
+          path: evidence/
+          retention-days: 2
