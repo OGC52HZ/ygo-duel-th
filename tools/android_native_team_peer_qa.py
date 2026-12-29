@@ -4,7 +4,7 @@
 Only disposable translated emulator and authored fixture, not free-for-all or public service.
 """
 import argparse, hashlib, pathlib, re, shlex, struct, subprocess, sys, time
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 import android_runtime_smoke as smoke
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"standard_qa"))
 from room_host_probe import Test, HostInfo, join
@@ -104,10 +104,17 @@ def run(serial,out):
                     fr,fg,fb=img.getpixel((540,258))
                     if not replay_saved and bb>rr+20 and bb>gg+20 and min(fr,fg,fb)>210:
                         a.shell("input","tap","615","292");replay_saved=True;time.sleep(2);continue
-                    crop=img.crop((510,40,820,80)).resize((1240,160),Image.Resampling.LANCZOS)
+                    # Actual first-run screenshot showed the exact label;
+                    # broad gradient crop dropped its final digit. Mask the
+                    # calibrated text area from that observed framebuffer.
+                    crop=img.convert("L").crop((609,49,719,70)).resize((880,168),Image.Resampling.LANCZOS)
+                    crop=ImageOps.expand(crop.point(lambda v:0 if v<100 else 255),border=20,fill=255)
                     path=out/f"{label}-side-button-ocr.png";crop.save(path)
-                    ocr=subprocess.run(["tesseract",str(path),"stdout","--psm","7"],capture_output=True,text=True,check=True).stdout
-                    if "1334" in ocr:break
+                    ocr=subprocess.run(["tesseract",str(path),"stdout","--psm","7","-c","tessedit_char_whitelist=0123456789"],capture_output=True,text=True,check=True).stdout
+                    if ocr.strip()=="1334":
+                        magenta=lambda box:sum(r>200 and g<65 and b>135 for r,g,b in img.crop(box).getdata())
+                        assert magenta((310,159,799,438))==112640 and magenta((310,560,799,632))==14080 and magenta((310,462,799,534))==0,"Native Side Deck visible authored 40 main / 5 side / 0 extra mask differs"
+                        break
                     time.sleep(.8)
                 else:
                     raise AssertionError("Native Side OK label not observed: "+repr(ocr))
