@@ -29,8 +29,8 @@ def run(serial,out):
     def write_config(data):
         a.shell(*access,"sh","-c",f"printf %s {shlex.quote(data)} > {shlex.quote(config)}")
         assert a.shell(*access,"cat",config).stdout.decode()==data
-    def scenario(n1,n2,best_of=1):
-        label="native-match-2-0" if best_of==3 else f"native-team-{n1}v{n2}"
+    def scenario(n1,n2,best_of=1,score='2-0'):
+        label=f"native-match-{score}" if best_of==3 else f"native-team-{n1}v{n2}"
         def snap(stage):
             p=out/f"{label}-{stage}.png";p.write_bytes(a.run("exec-out","screencap","-p").stdout)
             im=Image.open(p).convert("RGB");assert im.size==(1024,640);return im
@@ -82,7 +82,7 @@ def run(serial,out):
             t.until(lambda:all(p.games(4) for p in peers.values()),"actual native core starts all separate team clients",30)
             t.until(lambda:any(p.games(11) for p in peers.values()),"actual first active peer gets native idle prompt",30)
             active=[i for i,p in peers.items() if p.games(11)]
-            snap("team-first-idle")
+            initial_idle=snap("team-first-idle")
             assert len(active)==1 and active[0]>=n1 and a.text("pidof",smoke.PKG)
             print("PASS Android native team",n1,n2,"all seats Ready/RPS/core start; first active peer",active[0],flush=True)
             if best_of==3:
@@ -94,31 +94,33 @@ def run(serial,out):
                 t.until(lambda:p.games(5) and p.messages(7),"first match result and actual change-side packet",30)
                 assert p.games(5)[-1][1]==1-own_side
                 print("PASS native match first round result and side transition",flush=True)
-                # The local host may receive the actual per-round replay prompt.
-                # Accept only the known blue bar + white field at the native
-                # save dialog; otherwise look for the native Side OK title.
-                deadline=time.monotonic()+45;replay_saved=False
-                while time.monotonic()<deadline:
-                    t.pump(.05);img=snap("side-screen")
-                    rr,gg,bb=img.getpixel((520,208))
-                    fr,fg,fb=img.getpixel((540,258))
-                    if not replay_saved and bb>rr+20 and bb>gg+20 and min(fr,fg,fb)>210:
-                        a.shell("input","tap","615","292");replay_saved=True;time.sleep(2);continue
-                    # Actual first-run screenshot showed the exact label;
-                    # broad gradient crop dropped its final digit. Mask the
-                    # calibrated text area from that observed framebuffer.
-                    crop=img.convert("L").crop((609,49,719,70)).resize((880,168),Image.Resampling.LANCZOS)
-                    crop=ImageOps.expand(crop.point(lambda v:0 if v<100 else 255),border=20,fill=255)
-                    path=out/f"{label}-side-button-ocr.png";crop.save(path)
-                    ocr=subprocess.run(["tesseract",str(path),"stdout","--psm","7","-c","tessedit_char_whitelist=0123456789"],capture_output=True,text=True,check=True).stdout
-                    if ocr.strip()=="1334":
-                        magenta=lambda box:sum(r>200 and g<65 and b>135 for r,g,b in img.crop(box).getdata())
-                        assert magenta((310,159,799,438))==112640 and magenta((310,560,799,632))==14080 and magenta((310,462,799,534))==0,"Native Side Deck visible authored 40 main / 5 side / 0 extra mask differs"
-                        break
-                    time.sleep(.8)
-                else:
-                    raise AssertionError("Native Side OK label not observed: "+repr(ocr))
-                print("Observed native Side OK label",repr(ocr.strip()),flush=True)
+                def wait_side(stage):
+                    # The local host may receive the actual per-round replay prompt.
+                    # Accept only the known blue bar + white field at the native
+                    # save dialog; otherwise look for the native Side OK title.
+                    deadline=time.monotonic()+45;replay_saved=False
+                    while time.monotonic()<deadline:
+                        t.pump(.05);img=snap(f"{stage}-side-screen")
+                        rr,gg,bb=img.getpixel((520,208))
+                        fr,fg,fb=img.getpixel((540,258))
+                        if not replay_saved and bb>rr+20 and bb>gg+20 and min(fr,fg,fb)>210:
+                            a.shell("input","tap","615","292");replay_saved=True;time.sleep(2);continue
+                        # Actual first-run screenshot showed the exact label;
+                        # broad gradient crop dropped its final digit. Mask the
+                        # calibrated text area from that observed framebuffer.
+                        crop=img.convert("L").crop((609,49,719,70)).resize((880,168),Image.Resampling.LANCZOS)
+                        crop=ImageOps.expand(crop.point(lambda v:0 if v<100 else 255),border=20,fill=255)
+                        path=out/f"{label}-{stage}-side-button-ocr.png";crop.save(path)
+                        ocr=subprocess.run(["tesseract",str(path),"stdout","--psm","7","-c","tessedit_char_whitelist=0123456789"],capture_output=True,text=True,check=True).stdout
+                        if ocr.strip()=="1334":
+                            magenta=lambda box:sum(r>200 and g<65 and b>135 for r,g,b in img.crop(box).getdata())
+                            assert magenta((310,159,799,438))==112640 and magenta((310,560,799,632))==14080 and magenta((310,462,799,534))==0,"Native Side Deck visible authored 40 main / 5 side / 0 extra mask differs"
+                            break
+                        time.sleep(.8)
+                    else:
+                        raise AssertionError("Native Side OK label not observed: "+repr(ocr))
+                    print("Observed native Side OK label",repr(ocr.strip()),flush=True)
+                wait_side('round1')
                 # Exact same authored 45-card pool, switch one main and side card.
                 ids=list(range(900000045,900000090));ids[0],ids[40]=ids[40],ids[0]
                 choices=len(p.messages(4));ready_before=len(p.messages(0x15))
@@ -132,6 +134,46 @@ def run(serial,out):
                 t.until(lambda:len(p.games(4))==2 and len(p.games(11))>idle_before,"actual second match duel starts",30)
                 snap("second-duel")
                 side=p.games(4)[-1][1]&1
+                if score=="2-1":
+                    # Confirm actual visible surrender button and native hand
+                    # after second round starts, then act through Android UI.
+                    deadline=time.monotonic()+20
+                    while time.monotonic()<deadline:
+                        t.pump(.05);board=snap("round2-host-surrender-ready")
+                        if board.crop((205,5,295,80)).tobytes()==initial_idle.crop((205,5,295,80)).tobytes() and sum(r>200 and g<65 and b>135 for r,g,b in board.crop((410,495,900,610)).getdata())>=32000:
+                            break
+                        time.sleep(.5)
+                    else:raise AssertionError("Actual native surrender control / hand not ready")
+                    a.shell("input","tap","250","42")
+                    t.until(lambda:len(p.games(5))==2 and len(p.messages(7))==2,"actual Android surrender produces second round loss and second side transition",30)
+                    assert p.games(5)[-1][1]==side and not p.messages(0xf1)
+                    print("PASS actual Android host surrendered round two; peer won and deciding third round required",flush=True)
+                    wait_side('round2')
+                    # Peer restores its own original legal pool; Android side
+                    # confirmation must now give the preceding loser (host) choice.
+                    ids=list(range(900000045,900000090));choices=len(p.messages(4));ready_before=len(p.messages(0x15))
+                    p.send(2,struct.pack("<"+"I"*(2+len(ids)),40,5,*ids))
+                    t.until(lambda:len(p.messages(0x15))>ready_before,"second peer side accepted")
+                    assert len(p.messages(4))==choices
+                    a.shell("input","tap","665","60")
+                    deadline=time.monotonic()+25
+                    while time.monotonic()<deadline:
+                        t.pump(.05);screen=snap("round3-host-choice")
+                        # Same native turn-choice dialog as the actual initial RPS.
+                        if screen.crop((551,241,779,340)).tobytes()==choice.crop((551,241,779,340)).tobytes():break
+                        time.sleep(.5)
+                    else:raise AssertionError("Actual host third-round turn-choice dialog not observed")
+                    assert len(p.messages(4))==choices,"Peer should not receive host choice"
+                    idle_before=len(p.games(11));a.shell("input","tap","665","312")
+                    t.until(lambda:len(p.games(4))==3 and len(p.games(11))>idle_before,"actual deciding third duel starts with active peer",30)
+                    snap("third-duel")
+                    side=p.games(4)[-1][1]&1
+                    p.send(0x14)
+                    t.until(lambda:len(p.games(5))==3 and p.messages(0xf1),"native deciding match round and rematch state",30)
+                    assert p.games(5)[-1][1]==1-side and len(p.messages(7))==2 and a.text("pidof",smoke.PKG)
+                    time.sleep(2);snap("final-match-result")
+                    print("PASS actual Android native Best-of-three 2-1; two Side OK confirmations, host legitimate round-two surrender, native host chooses round-three order, three starts/results and final rematch state",flush=True)
+                    return
                 p.send(0x14)
                 t.until(lambda:len(p.games(5))==2 and p.messages(0xf1),"native match ends after second win",30)
                 assert p.games(5)[-1][1]==1-side and len(p.messages(7))==1 and a.text("pidof",smoke.PKG)
@@ -195,6 +237,7 @@ def run(serial,out):
         scenario(1,2)
         scenario(2,2)
         scenario(1,1,3)
+        scenario(1,1,3,'2-1')
     finally:
         a.shell("am","force-stop",smoke.PKG);write_config(original)
     print("NOT FFA, complete competitive team gameplay, external internet, physical devices, or full database",flush=True)
